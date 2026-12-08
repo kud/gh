@@ -323,7 +323,7 @@ describe("an extension's appliesTo", () => {
     labelsFor(theirs, [
       extension("Probe", {
         appliesTo: (item, login) => {
-          seen.push([item.url, login])
+          seen.push([(item as GHItem).url, login])
           return true
         },
       }),
