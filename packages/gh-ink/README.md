@@ -49,6 +49,7 @@ A host contributes verbs and screens to the inbox through `InboxExtension`:
 | `key`       | The keypress that opens it, matched after the inbox's own bindings, so an extension never shadows them.         |
 | `scope`     | `"item"` acts on the selected row and earns a place in its action menu; `"global"` does not.                    |
 | `menuGroup` | `"act"` (does something to the row) or `"open"` (opens something); absent or `"other"` joins the quiet end.     |
+| `appliesTo` | `(item, login) => boolean`, sync and pure: false keeps the verb out of that row's menu (its key still reaches it). Absent: every row. |
 | `hint`      | Short footer label. The action menu capitalises it for the row ("submit" → "Submit"); the legend keeps `title`. |
 | `icon`      | Nerd-font glyph for the menu row, as a `"\uF4FA"` escape. Shown only in nerd icon mode (see below).             |
 | `body`      | `(onExit, target) => ReactNode` — rendered inside the inbox frame; claims header/footer via `useChrome`.        |

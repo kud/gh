@@ -2522,7 +2522,11 @@ export const buildActions = (
     e.hint ? e.hint.charAt(0).toUpperCase() + e.hint.slice(1) : e.title
   const extensionGroup = (e: InboxExtension): Action["group"] =>
     e.menuGroup === "act" ? "act" : e.menuGroup === "open" ? "open" : "quiet"
-  for (const e of itemExtensions(ext?.extensions))
+  //
+  // `appliesTo` drops a verb from rows it cannot act on (Approve on your own
+  // PR); an extension that declares none is listed everywhere, as before.
+  for (const e of itemExtensions(ext?.extensions)) {
+    if (e.appliesTo && !e.appliesTo(item, login)) continue
     actions.push({
       label: extensionLabel(e),
       hint: e.key,
@@ -2536,6 +2540,7 @@ export const buildActions = (
           showFlash,
         }),
     })
+  }
 
   actions.push(...closing)
 
