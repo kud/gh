@@ -1,5 +1,12 @@
 # @kud/gh-pr-health
 
+## 0.1.178
+
+### Patch Changes
+
+- Updated dependencies [700b93c]
+  - @kud/gh-ink@0.90.0
+
 ## 0.1.177
 
 ### Patch Changes
