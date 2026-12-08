@@ -198,6 +198,20 @@ export interface InboxExtension {
   // the menu's end (Mute). The menu capitalises `hint` for the row's label, so
   // `hint` is the same lowercase verb phrase the footer shows.
   menuGroup?: "act" | "open" | "other"
+  // Whether this item extension earns a row in THIS row's action menu. Absent
+  // means every row, which is what every extension got before it existed: Land
+  // and Merge are listed on a colleague's PR and answer with a reason when
+  // pressed. That is fine for a verb the reader came to the menu for, and noise
+  // for one that only makes sense on some rows — Approve on your own PR is not
+  // a choice GitHub will let you make, so listing it there is a row that can
+  // only say no.
+  //
+  // Sync and pure, like `commands`: it runs every time the menu is built, on
+  // the row data already in hand, never a fetch. It filters the MENU only. The
+  // extension's key still reaches its `run`/`body` on any row, so a verb that
+  // can be refused must still refuse there in its own words — a key that did
+  // nothing at all would read as a broken keypress.
+  appliesTo?: (item: AnyItem, login: string) => boolean
   // The row's glyph in nerd-font terminals, as a `"\uF4FA"` escape — never a raw
   // byte, which is invisible in review. Shown only when ink-ui's `getIconMode()`
   // is `"nerd"`; in text mode the icon column is dropped entirely, so nothing

@@ -71,19 +71,30 @@ const layoutOf = (actions: Action[]): [string, string | undefined][] =>
 
 describe("the PR action menu's order", () => {
   const all = () =>
-    buildActions(pr, "kud", () => {}, undefined, undefined, undefined, () => {}, () => {}, () => true, {
-      extensions: [
-        extension("Land", { key: "L", hint: "land", menuGroup: "act" }),
-        extension("Submit", { key: "S", hint: "submit", menuGroup: "act" }),
-        extension("Open ticket", {
-          key: "T",
-          hint: "open ticket",
-          menuGroup: "open",
-        }),
-        extension("Mute", { key: "z", hint: "mute" }),
-      ],
-      onOpenExt: () => {},
-    })
+    buildActions(
+      pr,
+      "kud",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      () => {},
+      () => {},
+      () => true,
+      {
+        extensions: [
+          extension("Land", { key: "L", hint: "land", menuGroup: "act" }),
+          extension("Submit", { key: "S", hint: "submit", menuGroup: "act" }),
+          extension("Open ticket", {
+            key: "T",
+            hint: "open ticket",
+            menuGroup: "open",
+          }),
+          extension("Mute", { key: "z", hint: "mute" }),
+        ],
+        onOpenExt: () => {},
+      },
+    )
 
   it("reads Act, Open, Switch, Copy, Quiet, Close", () => {
     expect(layoutOf(all()).map(([, group]) => group)).toEqual([
@@ -136,10 +147,21 @@ describe("the PR action menu's order", () => {
 
   it("lands an unmarked extension with the quiet verbs", () => {
     const rows = layoutOf(
-      buildActions(pr, "kud", () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
-        extensions: [extension("Snooze", { key: "Z", hint: "snooze" })],
-        onOpenExt: () => {},
-      }),
+      buildActions(
+        pr,
+        "kud",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+          extensions: [extension("Snooze", { key: "Z", hint: "snooze" })],
+          onOpenExt: () => {},
+        },
+      ),
     )
     expect(rows).toContainEqual(["Snooze", "quiet"])
   })
@@ -191,8 +213,11 @@ describe("the draft toggle's offer window", () => {
   })
 
   it("offers neither on somebody else's PR", () => {
-    const rows = buildActions(toggled("alice", "draft"), "octocat", () => {})
-      .map((a) => a.label)
+    const rows = buildActions(
+      toggled("alice", "draft"),
+      "octocat",
+      () => {},
+    ).map((a) => a.label)
     expect(rows).not.toContain("Mark ready for review")
     expect(rows).not.toContain("Convert to draft")
   })
@@ -240,19 +265,69 @@ describe("the issue action menu's order", () => {
 
 describe("the ticket action menu's order", () => {
   it("puts the status move first, ahead of the opens", () => {
-    const labels = buildActions(
-      task,
-      "kud",
-      () => {},
-      undefined,
-      undefined,
-      [{ label: "Done", transition: "Done" }],
-    ).map((a) => a.label)
+    const labels = buildActions(task, "kud", () => {}, undefined, undefined, [
+      { label: "Done", transition: "Done" },
+    ]).map((a) => a.label)
     expect(labels).toEqual([
       "Move status",
       "View ticket",
       "Open in browser",
       "Copy URL",
     ])
+  })
+})
+
+describe("an extension's appliesTo", () => {
+  const theirs: GHItem = { ...pr, author: "alice" }
+  const mine: GHItem = { ...pr, author: "octocat" }
+  const approve = extension("Approve", {
+    key: "a",
+    hint: "approve",
+    menuGroup: "act",
+    appliesTo: (item, login) =>
+      item.kind === "pr" && (item as GHItem).author !== login,
+  })
+  const labelsFor = (item: GHItem, extensions: InboxExtension[]) =>
+    buildActions(
+      item,
+      "octocat",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        extensions,
+        onOpenExt: () => {},
+      },
+    ).map((a) => a.label)
+
+  it("lists the verb on a row it applies to", () => {
+    expect(labelsFor(theirs, [approve])).toContain("Approve")
+  })
+
+  it("keeps the verb out of a row it does not apply to", () => {
+    expect(labelsFor(mine, [approve])).not.toContain("Approve")
+  })
+
+  it("lists an extension without one on every row, as before", () => {
+    const land = extension("Land", { key: "L", hint: "land", menuGroup: "act" })
+    expect(labelsFor(mine, [land])).toContain("Land")
+    expect(labelsFor(theirs, [land])).toContain("Land")
+  })
+
+  it("is asked with the row and the viewer's login", () => {
+    const seen: [string, string][] = []
+    labelsFor(theirs, [
+      extension("Probe", {
+        appliesTo: (item, login) => {
+          seen.push([item.url, login])
+          return true
+        },
+      }),
+    ])
+    expect(seen).toEqual([[theirs.url, "octocat"]])
   })
 })
