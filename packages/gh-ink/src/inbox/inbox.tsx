@@ -1761,8 +1761,8 @@ export const workCount = (s: Section): number => {
 const [WARNING_MARK, WARNING_INK] = stripGlyph("warn")
 
 /**
- * How many rows in a tab carry a `warning`: what the tab draws as `⚠ N` after
- * its count.
+ * How many rows in a tab carry a `warning`: what the tab draws as `⚠ N` inside
+ * its count chip, after the count.
  *
  * Counted off the rows rather than handed in by the host, so the tab can only
  * ever count what a row in it actually says. A separate host figure is a second

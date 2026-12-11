@@ -10,9 +10,14 @@ import { stripGlyph } from "../components/status-strip.js"
 /*
  * `warning` says something about a row is wrong — a ticket sitting in a column
  * its PRs contradict, say. It is drawn right after the stage, in the strip's
- * warn mark and colour, and the tab holding the row counts it as `⚠ N` after
- * its badge. The count is read off the rows, so a tab can never warn about a
- * row that is silent.
+ * warn mark and colour, and the tab holding the row counts it as `⚠ N` inside
+ * its badge, after the count. The count is read off the rows, so a tab can
+ * never warn about a row that is silent.
+ *
+ * The tally sat after the badge until `@kud/ink-ui` 0.47 moved it into the
+ * chip — a bare figure outside it read as loose text belonging to the next tab.
+ * The placement is ink-ui's; this file only pins that the figure is there and
+ * on the right tab.
  */
 class FakeStdout extends EventEmitter {
   frames: string[] = []
@@ -102,7 +107,7 @@ describe("task row warning", () => {
     expect(frame).not.toContain(MARK)
   })
 
-  it("counts the warned rows on the tab, after its badge", async () => {
+  it("counts the warned rows on the tab, inside its badge", async () => {
     const frame = await mount([
       {
         id: "review",
@@ -115,8 +120,8 @@ describe("task row warning", () => {
       { id: "qa", label: "QA", items: [row({ key: "SHOP-1236" })] },
     ])
     const tabs = frame.split("\n").find((l) => l.includes("Review"))!
-    expect(tabs).toMatch(new RegExp(`Review \\S2\\S ${glyph("warning")} 1`))
-    expect(tabs).not.toMatch(/QA \S1\S \S 1/)
+    expect(tabs).toMatch(new RegExp(`Review \\S2 ${glyph("warning")} 1\\S`))
+    expect(tabs).not.toMatch(/QA \S1 \S 1\S/)
   })
 
   it("keeps a long warning inside the row's width", async () => {
