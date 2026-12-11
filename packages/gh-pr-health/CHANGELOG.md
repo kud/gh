@@ -1,5 +1,13 @@
 # @kud/gh-pr-health
 
+## 0.1.179
+
+### Patch Changes
+
+- ffb3750: The four packages that ship `@kud/ink-ui` now pin 0.47.0, up from 0.43.0, all on the one version so the workspace still resolves a single copy. The visible change is the tab strip: a tab's warning tally, which was drawn as a loose `⚠ N` after the count chip and could read as belonging to the next tab, now sits inside the chip after the count, as `Review 2 ⚠ 1`. Nothing in this repository draws it differently; the placement is ink-ui's, and the inbox test that pinned the old position now pins the new one.
+- Updated dependencies [52ac4ef]
+  - @kud/gh-ink@0.90.1
+
 ## 0.1.178
 
 ### Patch Changes
