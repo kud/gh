@@ -1,5 +1,14 @@
 # @kud/gh-cockpit
 
+## 0.17.1
+
+### Patch Changes
+
+- ffb3750: The four packages that ship `@kud/ink-ui` now pin 0.47.0, up from 0.43.0, all on the one version so the workspace still resolves a single copy. The visible change is the tab strip: a tab's warning tally, which was drawn as a loose `⚠ N` after the count chip and could read as belonging to the next tab, now sits inside the chip after the count, as `Review 2 ⚠ 1`. Nothing in this repository draws it differently; the placement is ink-ui's, and the inbox test that pinned the old position now pins the new one.
+- 52ac4ef: Both packages now build with TypeScript 7. Their type declarations used to be bundled into one `dist/index.d.ts` by tsup, which drives `rollup-plugin-dts` through the TypeScript compiler API, and TypeScript 7 ships no such API, so the build stopped before writing them. Declarations now come from TypeScript's own `tsc`, one `.d.ts` per source file beside the JavaScript, with `dist/index.d.ts` (and `dist/extensions/index.d.ts` for cockpit) re-exporting them. Every name the bundled files exported still resolves from the same entrypoints, so an import that type-checked before still does.
+- Updated dependencies [52ac4ef]
+  - @kud/gh-ink@0.90.1
+
 ## 0.17.0
 
 ### Minor Changes
