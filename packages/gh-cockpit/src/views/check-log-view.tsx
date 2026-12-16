@@ -1,5 +1,5 @@
 import { $ } from "zx"
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import { useInput } from "ink"
 import { colors, ScrollView, type StyledLine } from "@kud/ink-ui"
 import { DrillView } from "./drill-view.js"
@@ -9,8 +9,10 @@ import { DrillView } from "./drill-view.js"
 export const jobIdOf = (url: string | null | undefined): string | null =>
   url?.match(/\/job\/(\d+)/)?.[1] ?? null
 
+// `trimEnd`, never `/\s+$/`: the regex retries from every space it meets, so a
+// long line of padding cost the square of its length.
 const stripTimestamp = (line: string): string =>
-  line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, "").replace(/\s+$/, "")
+  line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/, "").trimEnd()
 
 const colorFor = (clean: string): string | undefined => {
   const lower = clean.toLowerCase()
@@ -22,7 +24,7 @@ const colorFor = (clean: string): string | undefined => {
 // GitHub Actions logs are mostly runner boilerplate; the failure is buried at
 // the end. Strip the ##[...] workflow-command noise, dim setup groups, surface
 // errors/warnings, and remember the first ##[error] so the view can open there.
-const processLog = (raw: string[]): { lines: StyledLine[]; jumpTo: number } => {
+export const processLog = (raw: string[]): { lines: StyledLine[]; jumpTo: number } => {
   const lines: StyledLine[] = []
   let firstError = -1
   for (const l of raw) {
@@ -125,13 +127,21 @@ export const CheckLogView = ({
     if (input === "o" && url) $`open ${url}`.catch(() => {})
   })
 
-  let lines: StyledLine[] = []
-  let jumpTo = 0
-  if (state.phase === "loading")
-    lines = [{ text: "Fetching log…", color: colors.info }]
-  else if (state.phase === "error")
-    lines = [{ text: `Error: ${state.message}`, color: colors.error }]
-  else ({ lines, jumpTo } = processLog(state.lines))
+  // Once per log, not per render: the shell's ticker redraws this view several
+  // times a second, and a CI log runs to tens of thousands of lines.
+  const { lines, jumpTo } = useMemo((): ReturnType<typeof processLog> => {
+    if (state.phase === "loading")
+      return {
+        lines: [{ text: "Fetching log…", color: colors.info }],
+        jumpTo: 0,
+      }
+    if (state.phase === "error")
+      return {
+        lines: [{ text: `Error: ${state.message}`, color: colors.error }],
+        jumpTo: 0,
+      }
+    return processLog(state.lines)
+  }, [state])
 
   return (
     <DrillView

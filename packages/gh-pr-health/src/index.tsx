@@ -9,7 +9,7 @@ import {
   type PrCheck,
   type PrHealthData,
 } from "@kud/gh"
-import { HealthPanel } from "@kud/gh-ink"
+import { HealthPanel, renderLookup } from "@kud/gh-ink"
 import { FIXTURES, SCREENS, type Fixture } from "./fixtures.js"
 
 type Target = { repo: string; number: number }
@@ -87,6 +87,14 @@ const App = ({ target, fixture }: { target: Target; fixture?: Fixture }) => {
   )
 }
 
+const NO_PR =
+  "No PR found — run inside a repo on a PR branch, or pass owner/repo#123"
+
+const findTarget = async (): Promise<Target> => {
+  const { repo, number } = await resolveCurrentPr()
+  return { repo, number }
+}
+
 const main = async () => {
   const args = process.argv.slice(2)
   const screen = flagValue(args, "--screen")
@@ -114,24 +122,19 @@ const main = async () => {
   }
 
   const arg = positional(args)
-  const target =
-    parseRef(arg) ??
-    (await resolveCurrentPr()
-      .then((pr) => ({ repo: pr.repo, number: pr.number }))
-      .catch(() => null))
-
-  if (!target) {
-    console.error(
-      "✗ No PR found — run inside a repo on a PR branch, or pass owner/repo#123",
-    )
-    process.exit(1)
-  }
+  const target = parseRef(arg)
 
   // Headless: re-fire the Jenkins PR-builder webhook for this PR's repo.
   if (args.includes("--retrigger")) {
+    const { repo } =
+      target ??
+      (await findTarget().catch(() => {
+        console.error(`✗ ${NO_PR}`)
+        process.exit(1)
+      }))
     try {
-      const { deliveryId } = await retriggerJenkinsWebhook(target.repo)
-      console.log(`✓ CI retriggered on ${target.repo} (delivery ${deliveryId})`)
+      const { deliveryId } = await retriggerJenkinsWebhook(repo)
+      console.log(`✓ CI retriggered on ${repo} (delivery ${deliveryId})`)
     } catch (e) {
       console.error(`✗ ${(e as Error).message}`)
       process.exit(1)
@@ -139,7 +142,16 @@ const main = async () => {
     return
   }
 
-  render(<App target={target} />, { alternateScreen: true })
+  if (target) {
+    render(<App target={target} />, { alternateScreen: true })
+    return
+  }
+  await renderLookup({
+    label: "Finding this branch's pull request…",
+    find: findTarget,
+    failure: NO_PR,
+    children: (found) => <App target={found} />,
+  })
 }
 
 void main()

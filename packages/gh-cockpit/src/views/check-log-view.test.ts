@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { stripAnsi } from "./check-log-view.js"
+import { processLog, stripAnsi } from "./check-log-view.js"
 
 /*
  * A CI log is written BY programs that colour their own output, so arriving full
@@ -50,5 +50,37 @@ describe("stripAnsi", () => {
       "two",
       "",
     ])
+  })
+})
+
+describe("processLog", () => {
+  it("trims the timestamp and the trailing space, and opens on the failure", () => {
+    const { lines, jumpTo } = processLog([
+      "2026-08-27T10:00:00.0000000Z ##[group]Run tests",
+      ...Array.from({ length: 5 }, (_, i) => `line ${i} \t `),
+      "##[endgroup]",
+      "##[error]Process completed with exit code 1.",
+    ])
+    expect(lines.map((l) => l.text)).toEqual([
+      "▸ Run tests",
+      "line 0",
+      "line 1",
+      "line 2",
+      "line 3",
+      "line 4",
+      "Process completed with exit code 1.",
+    ])
+    expect(jumpTo).toBe(3)
+  })
+
+  // `/\s+$/` took the square of the line: 200,000 spaces before a last word ran
+  // for many seconds. The bound is loose for a loaded runner and still far below
+  // what the regex needs.
+  it("costs a long padded line its length, not its square", () => {
+    const line = `start${" ".repeat(200_000)}end`
+    const began = performance.now()
+    const { lines } = processLog([line])
+    expect(performance.now() - began).toBeLessThan(1000)
+    expect(lines[0]!.text).toBe(line)
   })
 })
