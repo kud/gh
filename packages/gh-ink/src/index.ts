@@ -12,6 +12,11 @@ export {
   type HealthPanelProps,
 } from "./components/health-panel.js"
 export {
+  Lookup,
+  renderLookup,
+  type LookupProps,
+} from "./components/lookup.js"
+export {
   SidePanel,
   SIDEBAR_COLS,
   MIN_SIDEBAR_COLS,

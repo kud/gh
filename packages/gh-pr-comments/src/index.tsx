@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { render, Box, Text, useApp, useInput, useWindowSize } from "ink"
 import { colors } from "@kud/ink-ui"
 import { fetchPrComments, resolveCurrentPr, type PrComments } from "@kud/gh"
-import { CommentsPanel } from "@kud/gh-ink"
+import { CommentsPanel, renderLookup } from "@kud/gh-ink"
 import { FIXTURES, SCREENS, type Fixture } from "./fixtures.js"
 
 type Target = { repo: string; number: number }
@@ -87,6 +87,14 @@ const App = ({ target, fixture }: { target: Target; fixture?: Fixture }) => {
   )
 }
 
+const NO_PR =
+  "No PR found — run inside a repo on a PR branch, or pass owner/repo#123"
+
+const findTarget = async (): Promise<Target> => {
+  const { repo, number } = await resolveCurrentPr()
+  return { repo, number }
+}
+
 const main = async () => {
   const args = process.argv.slice(2)
   const screen = flagValue(args, "--screen")
@@ -114,20 +122,17 @@ const main = async () => {
   }
 
   const arg = positional(args)
-  const target =
-    parseRef(arg) ??
-    (await resolveCurrentPr()
-      .then((pr) => ({ repo: pr.repo, number: pr.number }))
-      .catch(() => null))
-
-  if (!target) {
-    console.error(
-      "✗ No PR found — run inside a repo on a PR branch, or pass owner/repo#123",
-    )
-    process.exit(1)
+  const target = parseRef(arg)
+  if (target) {
+    render(<App target={target} />, { alternateScreen: true })
+    return
   }
-
-  render(<App target={target} />, { alternateScreen: true })
+  await renderLookup({
+    label: "Finding this branch's pull request…",
+    find: findTarget,
+    failure: NO_PR,
+    children: (found) => <App target={found} />,
+  })
 }
 
 void main()

@@ -38,6 +38,7 @@ import {
   selectionGutter,
 } from "./multi-select.js"
 import { searchBarState } from "./search-bar.js"
+import { fitHints } from "./fit-hints.js"
 import {
   numberColumnsOf,
   PrRow,
@@ -128,6 +129,7 @@ import {
   StatusMessage,
   Tabs,
   Switch,
+  tailHints,
   useAppKeys,
   useFilterMode,
   useListCursor,
@@ -2619,16 +2621,6 @@ const InboxHeader = ({
       ? "  "
       : `  ${String(total).padStart(3)} item${total !== 1 ? "s" : ""}  ·  `
   const userSeg = loading || quiet ? "" : `@${login}  `
-  // A LABEL, not a control, and the HOST'S WORD rather than one of ours. Which
-  // side you are on is settled when the command starts, so a switch here would
-  // advertise a keypress that does nothing — but it still has to be on screen,
-  // because every row you can see depends on it and two sides of a split look
-  // alike enough that "where are my other PRs" is the question this answers.
-  //
-  // The package has no opinion on what the sides are called. It printed "work"
-  // and "home" until 2026-08-27, which was one reader's vocabulary showing
-  // through a library anyone can install.
-  const workLabel = scopeLabel ? `  ${scopeLabel}  ` : ""
 
   // Shown ONLY when the budget is worth acting on. A points counter on a healthy
   // account is noise in a header already carrying four things, and noise is what
@@ -2662,6 +2654,32 @@ const InboxHeader = ({
           : ["", undefined]
   const statusSeg = statusText ? statusText + "  " : ""
 
+  // A LABEL, not a control, and the HOST'S WORD rather than one of ours. Which
+  // side you are on is settled when the command starts, so a switch here would
+  // advertise a keypress that does nothing — but it still has to be on screen,
+  // because every row you can see depends on it and two sides of a split look
+  // alike enough that "where are my other PRs" is the question this answers.
+  //
+  // The package has no opinion on what the sides are called. It printed "work"
+  // and "home" until 2026-08-27, which was one reader's vocabulary showing
+  // through a library anyone can install.
+  //
+  // The scope is the one segment with no length of its own to promise: inside a
+  // drill it is the open item's title, and at 80 columns that wrapped the
+  // header, ran the frame a row past the terminal and made Ink clear the screen
+  // on every key. It gives up its middle, so the item's number survives.
+  const scopeMax =
+    frameCols -
+    brand.length -
+    countSeg.length -
+    userSeg.length -
+    budgetSeg.length -
+    statusSeg.length -
+    4 /* its own padding */ -
+    4 /* the shortest rule */
+  const workLabel =
+    scopeLabel && scopeMax >= 8 ? `  ${truncate(scopeLabel, scopeMax)}  ` : ""
+
   const fill = Math.max(
     4,
     frameCols -
@@ -2673,7 +2691,7 @@ const InboxHeader = ({
       statusSeg.length,
   )
   return (
-    <Box marginBottom={1}>
+    <Box marginBottom={1} height={1} overflow="hidden">
       <Text color={colors.accent} bold>
         {brand}
       </Text>
@@ -2687,7 +2705,7 @@ const InboxHeader = ({
         <Text dimColor>{countSeg}</Text>
       )}
       {userSeg ? <Text>{userSeg}</Text> : null}
-      {scopeLabel ? <Text dimColor>{workLabel}</Text> : null}
+      {workLabel ? <Text dimColor>{workLabel}</Text> : null}
       {budgetLabel ? (
         <Text bold color={budgetCritical ? "#FF5F5F" : colors.accent}>
           {budgetSeg}
@@ -2786,7 +2804,7 @@ export const CiStatusLine = ({
   const name = job ?? "ci"
   if (state.kind === "loading")
     return (
-      <Box marginBottom={1}>
+      <Box marginBottom={1} height={1} overflow="hidden">
         <Text dimColor>{`  ${name}  `}</Text>
         <Spinner />
       </Box>
@@ -2799,7 +2817,7 @@ export const CiStatusLine = ({
   // debugging session down the wrong path.
   if (state.kind === "error")
     return (
-      <Box marginBottom={1}>
+      <Box marginBottom={1} height={1} overflow="hidden">
         <Text color={colors.error} bold>
           {"  ✗ "}
         </Text>
@@ -2811,7 +2829,7 @@ export const CiStatusLine = ({
   const [, color] = jenkinsResultDisplay(status.result, status.building)
   const label = status.building ? "BUILDING" : status.result
   return (
-    <Box marginBottom={1}>
+    <Box marginBottom={1} height={1} overflow="hidden">
       <Text dimColor>{"  "}</Text>
       <Text color={color as any} bold>
         {"● "}
@@ -5053,7 +5071,8 @@ const BrowseScreen = ({
       (filterActive ? 2 : 0) -
       (reserveCiRow ? 2 : 0) -
       (reserveStripRow ? 2 : 0) -
-      (reserveFocusRow ? 2 : 0),
+      (reserveFocusRow ? 2 : 0) -
+      (skippedForBudget ? 2 : 0),
   )
 
   // Pull in fresh data when App applies it (no longer via a loading remount).
@@ -6858,7 +6877,7 @@ const BrowseScreen = ({
           declining to spend the budget on your behalf is not the same as
           refusing what you ask for, and `r` is never gated. */}
       {skippedForBudget ? (
-        <Box marginBottom={1}>
+        <Box marginBottom={1} height={1} overflow="hidden">
           <Text bold color={colors.accent}>
             {"  ⚡ auto-refresh paused to save API budget"}
           </Text>
@@ -6909,7 +6928,7 @@ const BrowseScreen = ({
       )}
 
       {!overlayOpen && search != null ? (
-        <Box marginBottom={1}>
+        <Box marginBottom={1} height={1} overflow="hidden">
           <Text color={searchBar.glyphColor}>{`  ${searchBar.glyph} `}</Text>
           <Text>{search.slice(0, filter.caret)}</Text>
           {/* Mid-term the caret is a block, the character under it inverted,
@@ -7110,19 +7129,29 @@ const BrowseScreen = ({
         ) : null}
       </Box>
 
-      <Box marginTop={1}>
+      {/* One row, always: `listHeight` pays for one. See `fitHints`. */}
+      <Box marginTop={1} height={1} overflow="hidden">
         {noticeUp && failure ? (
-          <Text color={colors.error}>{failure.notice}</Text>
+          <Text color={colors.error} wrap="truncate-middle">
+            {failure.notice}
+          </Text>
         ) : flash ? (
-          <Text color={colors.success}>{flash}</Text>
+          <Text color={colors.success} wrap="truncate-middle">
+            {flash}
+          </Text>
         ) : overlayOpen ? (
           // The overlay's own verbs, plus the way back. `page="nested"` is what
           // appends `⌫ back` and `q quit`, so a body passes only its own keys
           // through `useChrome` — the same contract ink-ui's `Page` offers its
           // nested pages, without re-laying-out the browse frame as one.
-          <FooterHints hints={chrome?.hints ?? []} page="nested" help={false} />
+          <FooterHints
+            hints={fitHints(
+              [...(chrome?.hints ?? []), ...tailHints("nested", false)],
+              frameCols,
+            )}
+          />
         ) : (
-          <FooterHints hints={hints} />
+          <FooterHints hints={fitHints(hints, frameCols)} />
         )}
       </Box>
     </Box>
