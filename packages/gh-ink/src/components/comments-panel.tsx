@@ -10,6 +10,7 @@ import {
   type Comment,
 } from "@kud/gh"
 import { renderMarkdown } from "../lib/markdown.js"
+import { trackWrite } from "../lib/writes.js"
 
 type FileLink = (path: string, line?: number) => string
 
@@ -112,8 +113,10 @@ export const CommentsPanel = ({
     const resolving = !selThread.isResolved
     setStatus(resolving ? "Resolving…" : "Unresolving…")
     try {
-      if (resolving) await resolveThread(selThread.id)
-      else await unresolveThread(selThread.id)
+      await trackWrite(
+        `${resolving ? "resolve" : "unresolve"} a thread on ${repo}#${number}`,
+        resolving ? resolveThread(selThread.id) : unresolveThread(selThread.id),
+      )
       setStatus(null)
       reload()
     } catch (e) {
@@ -132,12 +135,15 @@ export const CommentsPanel = ({
     }
     setStatus("Replying…")
     try {
-      await replyToThread({
-        repo,
-        pull: number,
-        inReplyTo: root.databaseId,
-        body: trimmed,
-      })
+      await trackWrite(
+        `reply on ${repo}#${number}`,
+        replyToThread({
+          repo,
+          pull: number,
+          inReplyTo: root.databaseId,
+          body: trimmed,
+        }),
+      )
       setStatus(null)
       reload()
     } catch (e) {

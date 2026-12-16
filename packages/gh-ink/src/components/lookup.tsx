@@ -1,6 +1,8 @@
 import React, { useEffect, useState, type ReactNode } from "react"
-import { Box, render, useApp, useInput, useStdin } from "ink"
+import { Box, useApp, useInput, useStdin } from "ink"
 import { FooterHints, LoadingScreen } from "@kud/ink-ui"
+import { ExitMessage, launch } from "../lib/launch.js"
+import { reasonOf } from "../lib/writes.js"
 
 export type LookupProps<T> = {
   /** What is being looked for, in words: `Finding this branch's PR…`. */
@@ -8,16 +10,8 @@ export type LookupProps<T> = {
   find: () => Promise<T>
   /** What to say when it is not found: the way out, not the stack. */
   failure: string
-  onFound?: () => void
   children: (found: T) => ReactNode
 }
-
-// `gh` says why on stderr ("not logged in", "no pull requests found"); execa
-// hands it over beside a message that opens with the whole command line.
-const reasonOf = (e: unknown): string =>
-  ((e as { stderr?: string })?.stderr || (e as Error)?.message || "")
-    .trim()
-    .split("\n")[0]
 
 /**
  * A loading screen for the question a CLI has to answer before it can draw:
@@ -28,7 +22,6 @@ export const Lookup = <T,>({
   label,
   find,
   failure,
-  onFound,
   children,
 }: LookupProps<T>) => {
   const { exit } = useApp()
@@ -40,13 +33,12 @@ export const Lookup = <T,>({
     find().then(
       (value) => {
         if (!live) return
-        onFound?.()
         setFound({ value })
       },
       (e: unknown) => {
         if (!live) return
         const reason = reasonOf(e)
-        exit(new Error(reason ? `${failure}\n  ${reason}` : failure))
+        exit(new ExitMessage(reason ? `${failure}\n  ${reason}` : failure))
       },
     )
     return () => {
@@ -74,37 +66,14 @@ export const Lookup = <T,>({
 }
 
 /**
- * Mount a `Lookup` full-screen and see the process out.
+ * `launch` a `Lookup`.
  *
  * The CLIs used to `await` the lookup and render afterwards, so a slow `gh`
- * left an empty terminal where `q` did nothing for as long as it took. Two
- * things the render alone does not give:
- *
- * - The failure is printed AFTER the alternate screen is gone. Drawn inside it,
- *   it would be thrown away with it.
- * - Leaving mid-lookup ends the process. The `gh` still running would otherwise
- *   hold the shell until it answered. Only mid-lookup: once the screen is up, a
- *   write the reader started before `q` is left to finish.
+ * left an empty terminal where `q` did nothing for as long as it took. A failure
+ * is printed once the alternate screen is gone: drawn inside it, it would be
+ * thrown away with it.
  */
-export const renderLookup = async <T,>(
-  props: Omit<LookupProps<T>, "onFound">,
-): Promise<void> => {
-  let found = false
-  const app = render(
-    <Lookup
-      {...props}
-      onFound={() => {
-        found = true
-      }}
-    />,
-    { alternateScreen: true },
-  )
-  try {
-    await app.waitUntilExit()
-  } catch (e) {
-    if (found) throw e
-    console.error(`✗ ${(e as Error).message}`)
-    process.exit(1)
-  }
-  if (!found) process.exit()
-}
+export const renderLookup = <T,>(
+  name: string,
+  props: LookupProps<T>,
+): Promise<never> => launch(name, <Lookup {...props} />)
