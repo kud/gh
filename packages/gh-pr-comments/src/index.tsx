@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { render, Box, Text, useApp, useInput, useWindowSize } from "ink"
 import { colors } from "@kud/ink-ui"
 import { fetchPrComments, resolveCurrentPr, type PrComments } from "@kud/gh"
-import { CommentsPanel, renderLookup } from "@kud/gh-ink"
+import { CommentsPanel, launch, renderLookup } from "@kud/gh-ink"
 import { FIXTURES, SCREENS, type Fixture } from "./fixtures.js"
 
 type Target = { repo: string; number: number }
@@ -87,6 +87,8 @@ const App = ({ target, fixture }: { target: Target; fixture?: Fixture }) => {
   )
 }
 
+const NAME = "gh-pr-comments"
+
 const NO_PR =
   "No PR found — run inside a repo on a PR branch, or pass owner/repo#123"
 
@@ -123,11 +125,8 @@ const main = async () => {
 
   const arg = positional(args)
   const target = parseRef(arg)
-  if (target) {
-    render(<App target={target} />, { alternateScreen: true })
-    return
-  }
-  await renderLookup({
+  if (target) await launch(NAME, <App target={target} />)
+  await renderLookup(NAME, {
     label: "Finding this branch's pull request…",
     find: findTarget,
     failure: NO_PR,

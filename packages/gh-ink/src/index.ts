@@ -16,6 +16,8 @@ export {
   renderLookup,
   type LookupProps,
 } from "./components/lookup.js"
+export { launch } from "./lib/launch.js"
+export { pendingWrites, trackWrite, type PendingWrite } from "./lib/writes.js"
 export {
   SidePanel,
   SIDEBAR_COLS,

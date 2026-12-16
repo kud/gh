@@ -10,7 +10,7 @@
   "scripts": {
     "build": "npm run build -w @kud/gh && npm run build -w @kud/gh-workflow && npm run build -w @kud/gh-ink && npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && node --test scripts/clis.test.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "release": "npm run build && changeset publish"

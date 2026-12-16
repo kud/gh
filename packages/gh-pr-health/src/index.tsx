@@ -9,7 +9,7 @@ import {
   type PrCheck,
   type PrHealthData,
 } from "@kud/gh"
-import { HealthPanel, renderLookup } from "@kud/gh-ink"
+import { HealthPanel, launch, renderLookup } from "@kud/gh-ink"
 import { FIXTURES, SCREENS, type Fixture } from "./fixtures.js"
 
 type Target = { repo: string; number: number }
@@ -21,7 +21,8 @@ const parseRef = (arg?: string): Target | null => {
 }
 
 const openUrl = (url: string) => {
-  if (url) void execa("open", [url]).catch(() => {})
+  // Outlives us: execa would otherwise kill it when `q` follows at once.
+  if (url) void execa("open", [url], { cleanup: false }).catch(() => {})
 }
 
 // The flag values cli-shot passes are words too, so the positional PR ref has
@@ -87,6 +88,8 @@ const App = ({ target, fixture }: { target: Target; fixture?: Fixture }) => {
   )
 }
 
+const NAME = "gh-pr-health"
+
 const NO_PR =
   "No PR found — run inside a repo on a PR branch, or pass owner/repo#123"
 
@@ -142,11 +145,8 @@ const main = async () => {
     return
   }
 
-  if (target) {
-    render(<App target={target} />, { alternateScreen: true })
-    return
-  }
-  await renderLookup({
+  if (target) await launch(NAME, <App target={target} />)
+  await renderLookup(NAME, {
     label: "Finding this branch's pull request…",
     find: findTarget,
     failure: NO_PR,

@@ -38,7 +38,7 @@ class FakeStdin extends EventEmitter {
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 30))
 
-const mount = (find: () => Promise<string>, onFound?: () => void) => {
+const mount = (find: () => Promise<string>) => {
   const stdout = new FakeStdout()
   const stdin = new FakeStdin()
   const app = render(
@@ -46,7 +46,6 @@ const mount = (find: () => Promise<string>, onFound?: () => void) => {
       label="Finding this repo…"
       find={find}
       failure="No repo — pass owner/repo"
-      onFound={onFound}
     >
       {(repo) => <Text>found {repo}</Text>}
     </Lookup>,
@@ -86,11 +85,9 @@ describe("Lookup", () => {
   })
 
   it("hands the answer to its children, and the q key with it", async () => {
-    const onFound = vi.fn()
-    const t = mount(async () => "acme/api-gateway", onFound)
+    const t = mount(async () => "acme/api-gateway")
     await pause()
     expect(t.stdout.frame).toContain("found acme/api-gateway")
-    expect(onFound).toHaveBeenCalledOnce()
     const left = vi.fn()
     void t.exit.then(left)
     t.stdin.press("q")

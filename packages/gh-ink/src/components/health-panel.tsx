@@ -11,6 +11,7 @@ import {
   type PrCheck,
   type PrHealthData,
 } from "@kud/gh"
+import { trackWrite } from "../lib/writes.js"
 
 // Four glyphs, never three: a check that was cancelled and one that is still
 // running are both "not green", and collapsing them lost the only fact that
@@ -144,7 +145,7 @@ export const HealthPanel = ({
     setBusy(true)
     setNote(`⋯ ${msg}…`)
     try {
-      await run()
+      await trackWrite(`${msg} on ${repo}#${number}`, run())
       flash(`✓ ${msg}`)
       // A handler that navigates away REPLACES the reload rather than racing it.
       // Refetching a PR whose panel is about to unmount spends a request to learn

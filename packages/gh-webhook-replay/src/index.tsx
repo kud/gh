@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react"
-import { render, Box, Text, useApp, useInput, useWindowSize } from "ink"
+import { Box, Text, useApp, useInput, useWindowSize } from "ink"
 import { colors } from "@kud/ink-ui"
 import {
   fetchHookContexts,
@@ -9,8 +9,8 @@ import {
   replayLatestPrDelivery,
   resolveCurrentRepo,
 } from "@kud/gh"
-import { renderLookup } from "@kud/gh-ink"
-import { HookList, type HookWithContexts } from "./hook-list.js"
+import { launch, renderLookup, trackWrite } from "@kud/gh-ink"
+import { hookLabel, HookList, type HookWithContexts } from "./hook-list.js"
 
 type Phase = "loading" | "pick" | "replaying" | "done" | "error"
 
@@ -58,13 +58,16 @@ const App = ({ repo }: { repo: string }) => {
     if (key.return) {
       const hook = hooks[cursor]
       setPhase("replaying")
-      fetchLatestPrDeliveryId(repo, hook.id)
-        .then((id) =>
-          replayDelivery(repo, hook.id, id).then(() => {
-            setMsg(`delivery ${id}`)
-            setPhase("done")
-          }),
-        )
+      trackWrite(
+        `replay ${hookLabel(hook)} on ${repo}`,
+        fetchLatestPrDeliveryId(repo, hook.id).then((id) =>
+          replayDelivery(repo, hook.id, id).then(() => id),
+        ),
+      )
+        .then((id) => {
+          setMsg(`delivery ${id}`)
+          setPhase("done")
+        })
         .catch((e: Error) => {
           setMsg(e.message)
           setPhase("error")
@@ -99,6 +102,8 @@ const App = ({ repo }: { repo: string }) => {
   )
 }
 
+const NAME = "gh-webhook-replay"
+
 const NO_REPO = "No repo — run inside a git repo, or pass owner/repo"
 
 const main = async () => {
@@ -131,11 +136,8 @@ const main = async () => {
     return
   }
 
-  if (positional) {
-    render(<App repo={positional} />, { alternateScreen: true })
-    return
-  }
-  await renderLookup({
+  if (positional) await launch(NAME, <App repo={positional} />)
+  await renderLookup(NAME, {
     label: "Finding this repo…",
     find: resolveCurrentRepo,
     failure: NO_REPO,

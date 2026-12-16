@@ -39,6 +39,7 @@ import {
 } from "./multi-select.js"
 import { searchBarState } from "./search-bar.js"
 import { fitHints } from "./fit-hints.js"
+import { trackWrite } from "../lib/writes.js"
 import {
   numberColumnsOf,
   PrRow,
@@ -1915,7 +1916,10 @@ const firstLine = (e: unknown): string => {
   return (line?.trim() ?? "failed").slice(0, 200)
 }
 
-const unsubscribeFrom = async (item: GHItem): Promise<void> => {
+const unsubscribeFrom = (item: GHItem): Promise<void> =>
+  trackWrite(`unsubscribe from ${item.repo}#${item.number}`, unsubscribe(item))
+
+const unsubscribe = async (item: GHItem): Promise<void> => {
   // REST for the node id, GraphQL only for the mutation that needs it.
   // `gh pr view --json` is GraphQL, so the old form spent the scarcer of the two
   // quotas twice for one action — and on the day it first failed, GraphQL was at
