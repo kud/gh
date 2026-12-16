@@ -1,5 +1,17 @@
 # @kud/gh-webhook-replay
 
+## 0.1.48
+
+### Patch Changes
+
+- 2343883: Run without an argument, the three CLIs asked `gh` which pull request or repository they were standing in before drawing anything. A slow answer left an empty terminal, and `q` did nothing until it came. They now open on a loading screen at once, and `q` and `ctrl+c` leave straight away. When nothing is found, the message is still printed on the normal screen with exit code 1, and now carries the reason `gh` gave under it. The screen is exported from `@kud/gh-ink` and `@kud/gh-cockpit` as `Lookup`, with `renderLookup` to mount it and see the process out.
+- 495ae7f: Pressing `q` in the three CLIs while comments, checks or webhooks were still loading closed the screen, but the shell only came back once `gh` had answered. It now comes back at once. Something you asked to change is never cut that way: a reply, a resolve, a merge, a retrigger, a review request or a replay still in flight is named on the terminal and waited for, and if it fails the reason is printed and the exit code is 1. `ctrl+c` abandons the wait. `@kud/gh-ink` and `@kud/gh-cockpit` export what does this: `launch` runs a screen and sees the process out, `trackWrite` registers a change, and `pendingWrites` lists the ones in flight for a host with its own way out. The list includes the inbox's Unsubscribe from the keypress on, while it is still looking up the id and has not started the change itself. `renderLookup` takes the CLI's name first.
+- 2343883: A repository with more webhooks than the terminal has room for made the picker clear the whole screen on every key, because it drew all of them. It now draws the ones that fit around the cursor, with a `7–23 / 40` counter under them, and cuts a long event list at the edge instead of wrapping it. A list that fits looks as it did.
+- Updated dependencies [2343883]
+- Updated dependencies [2343883]
+- Updated dependencies [495ae7f]
+  - @kud/gh-ink@0.91.0
+
 ## 0.1.47
 
 ### Patch Changes
