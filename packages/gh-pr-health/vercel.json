@@ -13,5 +13,10 @@
       "source": "/projects/gh-pr-health/demo/:path*",
       "destination": "/:path*"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "dependabot/**": false
+    }
+  }
 }
