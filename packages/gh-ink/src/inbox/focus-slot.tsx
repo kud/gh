@@ -166,6 +166,11 @@ const titleBudgetOf = (
  * `undefined` while the first answer is out; `null` when the host answered
  * with nothing to point at. Either prop (`label`/`empty`) reserves the row;
  * with neither and no focus value the caller draws nothing at all.
+ *
+ * `settled` is for an answer that is not coming: the fetch that would have
+ * carried it is over. The row keeps its place and its label and stops
+ * spinning, since a spinner beside a failure says something is still on its
+ * way.
  */
 export const FocusSlotLine = ({
   focus,
@@ -173,6 +178,7 @@ export const FocusSlotLine = ({
   empty = DEFAULT_FOCUS_EMPTY,
   width,
   jumpKey,
+  settled = false,
 }: {
   /** `undefined` while the first answer is out; `null` when it came back empty. */
   focus: FocusSlot | null | undefined
@@ -188,12 +194,14 @@ export const FocusSlotLine = ({
    * they never draw it even when it is set.
    */
   jumpKey?: string
+  /** With `focus` undefined: no answer is coming, so hold the row without a spinner. */
+  settled?: boolean
 }) => {
   if (focus === undefined)
     return (
       <Box marginBottom={1}>
         <Text dimColor>{`  ${label}  `}</Text>
-        <Spinner />
+        {settled ? null : <Spinner />}
       </Box>
     )
   // The "nothing to point at" mark, wearing the same target glyph as the ready

@@ -70,8 +70,13 @@ const POPULATED: Section[] = [
 ]
 
 const mount = async (
-  fetcher: () => Promise<{ sections: Section[]; login: string }>,
+  fetcher: () => Promise<{
+    sections: Section[]
+    login: string
+    focus?: null
+  }>,
   emptyHint?: string,
+  focusLabel?: string,
 ) => {
   const stdout = new FakeStdout(120, 44)
   const stdin = new FakeStdin()
@@ -80,6 +85,7 @@ const mount = async (
       fetcher={fetcher}
       title="cockpit · kud/some-repo"
       emptyHint={emptyHint}
+      focusLabel={focusLabel}
     />,
     {
       stdout: stdout as never,
@@ -127,10 +133,81 @@ describe("no rows to browse", () => {
     expect(frame).not.toContain("Nothing open.")
   })
 
+  // A host that retries and explains its own fetch hands over a finished
+  // sentence. Run through the table again it came out as its own cause:
+  // "gh is not authenticated (gh is not authenticated. Run … (…))".
+  it("shows a sentence the host wrote once, as written", async () => {
+    const sentence =
+      "gh is not authenticated. Run `gh auth login`. Tried 3 times. (populate the GH_TOKEN variable with an authentication token)"
+    const frame = await mount(async () => {
+      throw new Error(sentence)
+    })
+    expect(frame).toContain("Fetch failed — gh is not authenticated. Run")
+    expect(frame.match(/gh is not authenticated/g)).toHaveLength(1)
+  })
+
+  it("still names what gh itself said, raw line kept", async () => {
+    const frame = await mount(async () => {
+      throw Object.assign(new Error("exit code: 1"), {
+        stderr: "POST /graphql\ngh: HTTP 502",
+      })
+    })
+    expect(frame).toContain("GitHub's API is failing (5xx) (gh: HTTP 502)")
+    expect(frame).not.toContain("exit code")
+  })
+
   it("offers a way out, since it no longer exits on its own", async () => {
     const frame = await mount(async () => ({ sections: [], login: "kud" }))
     expect(frame).toContain("q")
     expect(frame).toContain("quit")
+  })
+
+  // The focus row is reserved before any answer exists, and spins while the
+  // fetch is out. Once the fetch is over there is nothing left to wait for.
+  describe("the reserved focus row", () => {
+    const SPINNING = /focus {2}[⠀-⣿]/
+
+    it("spins while the first fetch is out", async () => {
+      const frame = await mount(() => new Promise(() => {}), undefined, "focus")
+      expect(frame).toMatch(SPINNING)
+    })
+
+    it("stops when the fetch fails, and keeps its row", async () => {
+      const frame = await mount(
+        async () => {
+          throw new Error("gh: HTTP 502")
+        },
+        undefined,
+        "focus",
+      )
+      expect(frame).toContain("Fetch failed")
+      expect(frame).toMatch(/^.*\bfocus\b.*$/m)
+      expect(frame).not.toMatch(SPINNING)
+    })
+
+    it("shows the host's answer when nothing is open", async () => {
+      const frame = await mount(
+        async () => ({ sections: [], login: "kud", focus: null }),
+        undefined,
+        "focus",
+      )
+      expect(frame).toContain("Nothing open.")
+      expect(frame).not.toMatch(SPINNING)
+    })
+
+    it("takes the same rows whether it spins or not", async () => {
+      const [loading, failed] = await Promise.all([
+        mount(() => new Promise(() => {}), undefined, "focus"),
+        mount(
+          async () => {
+            throw new Error("gh: HTTP 502")
+          },
+          undefined,
+          "focus",
+        ),
+      ])
+      expect(failed.split("\n").length).toBe(loading.split("\n").length)
+    })
   })
 
   // The guard: without it every assertion above would still pass if the empty

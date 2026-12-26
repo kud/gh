@@ -114,6 +114,16 @@ describe("FocusSlotLine", () => {
     expect(out).toMatch(/ focus  [⠀-⣿]/)
   })
 
+  it("holds the row without spinning once no answer is coming", () => {
+    const waiting = frameOf(<FocusSlotLine focus={undefined} width={116} />)
+    const settled = frameOf(
+      <FocusSlotLine focus={undefined} settled width={116} />,
+    )
+    expect(settled).toContain("focus")
+    expect(settled).not.toMatch(/[⠀-⣿]/)
+    expect(settled.split("\n").length).toBe(waiting.split("\n").length)
+  })
+
   it("reads the ticket slot in order: pill, marker, ref, title, reason", () => {
     const out = frameOf(<FocusSlotLine focus={ticketFocus()} width={116} />)
     expect(out).toContain(FOCUS_MARK)
