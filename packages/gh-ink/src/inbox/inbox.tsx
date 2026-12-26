@@ -1908,6 +1908,25 @@ export const explainGhAction = (e: unknown): string => {
   return human ? `${human} (${raw})` : raw
 }
 
+/**
+ * What a failed fetch says.
+ *
+ * gh's own stderr goes through the table above, like an action's. An error
+ * with no stderr did not come from gh: the host built it, usually after
+ * retrying and explaining the failure itself, and it is shown as written.
+ * Mapping that too printed the host's sentence as its own cause, "gh is not
+ * authenticated (gh is not authenticated. Run … (…))", and blamed gh for any
+ * other source whose message happened to hold a 401.
+ */
+const explainFetchFailure = (e: unknown): string => {
+  const err = e as { stderr?: unknown; message?: unknown }
+  if (typeof err?.stderr === "string" && err.stderr.trim())
+    return explainGhAction(e)
+  return typeof err?.message === "string" && err.message.trim()
+    ? err.message.trim()
+    : "no reason reported"
+}
+
 /** First non-empty line of an error-ish value, trimmed. */
 const firstLine = (e: unknown): string => {
   const err = e as { stderr?: string; message?: string; stdout?: string }
@@ -7827,12 +7846,12 @@ export const App = ({
       })
       .catch((err) => {
         setRefreshing(false)
-        // The same mapper the actions use. It matters more here than there: an
-        // action failure flashes beside a list that already proves gh works,
-        // whereas this is the FIRST thing a new host ever renders, and
-        // `gh auth login` is the single likeliest thing it needs to say. The
-        // raw line survives on the end either way.
-        const message = explainGhAction(err)
+        // The same mapper the actions use, for what gh itself said. It matters
+        // more here than there: an action failure flashes beside a list that
+        // already proves gh works, whereas this is the FIRST thing a new host
+        // ever renders, and `gh auth login` is the single likeliest thing it
+        // needs to say. The raw line survives on the end either way.
+        const message = explainFetchFailure(err)
         // Nothing on screen yet, so there is no list to flash the error beside —
         // it becomes the whole screen instead. It must NOT be printed and exited:
         // see AppState, where the alternate buffer eats exactly that.
@@ -8413,10 +8432,13 @@ export const App = ({
           />
         ) : null}
         {/* The reserved slot shows a spinner here the way the strip does —
-            before any answer exists, the reservation is the whole state. */}
+            before any answer exists, the reservation is the whole state. Once
+            the fetch is over it shows what the fetch answered, and after a
+            failure it holds its row without spinning. */}
         {hasFocusSlot ? (
           <FocusSlotLine
-            focus={undefined}
+            focus={state.phase === "empty" ? focus : undefined}
+            settled={state.phase !== "loading"}
             label={focusLabel}
             empty={focusEmpty}
             width={frameCols}
