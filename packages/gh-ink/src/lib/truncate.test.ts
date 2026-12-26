@@ -12,4 +12,20 @@ describe("truncate", () => {
   it("still elides the middle of a long string", () => {
     expect(truncate("abcdefghij", 5)).toBe("ab…ij")
   })
+
+  it("elides the tail when asked to keep the head", () => {
+    expect(truncate("abcdefghij", 5, "head")).toBe("abcd…")
+    expect(truncate("abcdefghij", 10, "head")).toBe("abcdefghij")
+  })
+
+  it("does not leave a space hanging before the ellipsis", () => {
+    expect(truncate("Migrate auth service", 9, "head")).toBe("Migrate…")
+  })
+
+  it("never returns more than it was given room for", () => {
+    for (const max of [0, 1, 2, 3, 7])
+      expect(truncate("abcdefghij", max, "head").length).toBeLessThanOrEqual(
+        Math.max(1, max),
+      )
+  })
 })

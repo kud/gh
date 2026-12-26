@@ -374,18 +374,81 @@ export type StripRows = {
   title: string
 }
 
+// Cut a run of spans to `max` cells, ending on `…` when anything was lost.
+// The last resort of the narrow line: every candidate is tried first, and this
+// only guarantees that the one drawn regardless still cannot widen the row.
+const clipSpans = (spans: StripSpan[], max: number): StripSpan[] => {
+  if (widthOf(spans) <= max) return spans
+  const out: StripSpan[] = []
+  let room = Math.max(0, max - 1)
+  for (const span of spans) {
+    if (room <= 0) break
+    const text = span.text.slice(0, room)
+    out.push({ ...span, text })
+    room -= text.length
+  }
+  return [...out, dim("…")]
+}
+
+/**
+ * The strip's line on a narrow terminal: what is alerting, and nothing else
+ * that would cost it a name.
+ *
+ * The wide line spends twelve cells on its title and reserves the fine count
+ * before it names a problem, which is right at 120 columns and leaves forty-five
+ * with room for one failure and a row of counts. Here the order is the other
+ * way round. The title goes, since the row sits directly under the board's own
+ * name, and the age goes, since the header beside it already says how fresh
+ * the board is. The same candidates are then tried against the WHOLE width,
+ * and the fine count rides along only when what is left still holds it. A calm
+ * strip says `✓ all N fine`, as it does wide: the row is one line in every
+ * state, so the board below never moves when a service turns red.
+ */
+const narrowStripRows = (
+  strip: StatusStrip,
+  width: number,
+  now: number,
+): StripRows => {
+  const candidates = issueCandidates(strip, now)
+  const chosen =
+    candidates.find((c) => widthOf(c.spans) <= width) ??
+    candidates[candidates.length - 1]!
+  const fineCount = strip.items.some((i) => rankOf(i) !== null)
+    ? strip.items.filter((i) => rankOf(i) === null).length
+    : 0
+  const tail: StripSpan[] =
+    fineCount > 0
+      ? [
+          { text: ITEM_GAP },
+          { text: OK, color: colors.success },
+          { text: ` ${fineCount} fine` },
+        ]
+      : []
+  const spans = clipSpans(
+    widthOf(chosen.spans) + widthOf(tail) <= width
+      ? [...chosen.spans, ...tail]
+      : chosen.spans,
+    width,
+  )
+  return { issues: textOf(spans), age: "", spans, title: "" }
+}
+
 /**
  * The strip's one line at the width it has to fit. Exported so a test — or a
  * host laying out its own row — can ask the same question the renderer asks.
  * The fine services are reserved BEFORE the problem items are chosen: their
  * count is paid for first, so the widest candidate that fits still leaves the
  * tail on the row, and truncation never sheds it.
+ *
+ * `narrow` asks for the other line — see `narrowStripRows`.
  */
 export const stripRows = (
   strip: StatusStrip,
   width: number,
   now = Date.now(),
+  narrow = false,
 ): StripRows => {
+  if (narrow) return narrowStripRows(strip, width, now)
   const title = `  ${strip.title}  `
   const label = ageLabel(strip.at, now)
   const ageText = label ? `${label} ago` : ""
@@ -458,6 +521,7 @@ export const StatusStripLine = ({
   label = "status",
   width,
   now,
+  narrow = false,
 }: {
   /** `undefined` while the first poll is out; `null` when the host has nothing. */
   strip: StatusStrip | null | undefined
@@ -466,14 +530,23 @@ export const StatusStripLine = ({
   /** Columns the row may use. */
   width: number
   now?: number
+  /**
+   * The row is on a narrow terminal: no title, no age, and what is alerting
+   * named before anything is counted — see `narrowStripRows`. Still one line
+   * and one margin, in every state.
+   */
+  narrow?: boolean
 }) => {
   // A live spinner rather than a static `·`, so a first poll that is taking
   // its time reads as working rather than stuck. It is one cell wide, and
   // unmounts the moment data arrives.
+  // Flush with the board's name on a narrow terminal, where the row has no
+  // frame to stand off from; indented under the frame otherwise.
+  const indent = narrow ? "" : "  "
   if (strip === undefined)
     return (
       <Box marginBottom={1}>
-        <Text dimColor>{`  ${label}  `}</Text>
+        <Text dimColor>{`${indent}${label}  `}</Text>
         <Spinner />
       </Box>
     )
@@ -481,17 +554,17 @@ export const StatusStripLine = ({
   // reading say it with the same shape.
   if (strip === null)
     return (
-      <Box marginBottom={1}>
-        <Text dimColor>
-          {`  ${stripGlyph("unknown")[0]} ${label}  no signal / not configured`}
+      <Box marginBottom={1} height={1} overflow="hidden">
+        <Text dimColor wrap="truncate-end">
+          {`${indent}${stripGlyph("unknown")[0]} ${label}  no signal / not configured`}
         </Text>
       </Box>
     )
 
-  const { spans, age, title } = stripRows(strip, width, now)
+  const { spans, age, title } = stripRows(strip, width, now, narrow)
   return (
     <Box marginBottom={1}>
-      <Text dimColor>{title}</Text>
+      {title ? <Text dimColor>{title}</Text> : null}
       <Spans spans={spans} />
       {age ? <Text dimColor>{`   ${age}`}</Text> : null}
     </Box>

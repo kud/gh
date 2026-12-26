@@ -538,3 +538,112 @@ describe("StatusStripLine", () => {
       expect([...line].length).toBeLessThanOrEqual(width)
   })
 })
+
+/*
+ * At forty-five columns the wide line had room for its title, the fine count
+ * and one failure, and counted the rest. A reader on a phone wants the names:
+ * which service, and since when. So the narrow line drops what the row above
+ * it already says and spends the width on what is alerting.
+ */
+describe("stripRows: the narrow line", () => {
+  const twoAlerts: StatusStrip = {
+    title: "services",
+    at: AGED,
+    items: [
+      { key: "api", state: "ok" },
+      { key: "ledger", state: "fail", cause: "alerting", since: NOW - 23 * 60_000 },
+      { key: "billing", state: "warn", cause: "errors" },
+      { key: "auth", state: "ok" },
+      { key: "cron", state: "ok" },
+    ],
+  }
+  const named = `ledger: ${FAIL} alerting 23m   billing: ${WARN} errors`
+
+  it("names what is alerting, with no title and no age", () => {
+    const row = stripRows(twoAlerts, 45, NOW, true)
+    expect(row.title).toBe("")
+    expect(row.age).toBe("")
+    expect(row.issues).toBe(named)
+  })
+
+  it("names less at the same width when it is not asked for the narrow line", () => {
+    const wide = stripRows(twoAlerts, 45, NOW)
+    expect(wide.title).toBe("  services  ")
+    expect(wide.issues).not.toContain("billing:")
+  })
+
+  it("adds the fine count only once the names are paid for", () => {
+    const withTail = `${named}   ${OK} 3 fine`
+    expect(stripRows(twoAlerts, withTail.length, NOW, true).issues).toBe(
+      withTail,
+    )
+    expect(stripRows(twoAlerts, withTail.length - 1, NOW, true).issues).toBe(
+      named,
+    )
+  })
+
+  it("folds the least actionable first, as the wide line does", () => {
+    const row = stripRows(badDay, 45, NOW, true)
+    expect(row.issues).toBe(
+      `billing: ${FAIL} alerting   ${WARN} 2   build ${FAIL} 2   ? 2 no data`,
+    )
+  })
+
+  it("says a calm day in one phrase", () => {
+    const calm: StatusStrip = {
+      title: "services",
+      items: [
+        { key: "api", state: "ok" },
+        { key: "auth", state: "ok" },
+      ],
+    }
+    expect(stripRows(calm, 45, NOW, true).issues).toBe(`${OK} all 2 fine`)
+  })
+
+  it("never comes out wider than it was given, down to nothing", () => {
+    for (let width = 0; width <= 60; width++) {
+      const row = stripRows(badDay, width, NOW, true)
+      expect(row.issues.length).toBeLessThanOrEqual(Math.max(1, width))
+    }
+    // The guard on the guard: the loop above proves nothing if the line never
+    // had to be cut.
+    expect(stripRows(badDay, 12, NOW, true).issues.endsWith("…")).toBe(true)
+  })
+})
+
+describe("StatusStripLine, narrow", () => {
+  const strip: StatusStrip = {
+    title: "services",
+    at: AGED,
+    items: [
+      { key: "api", state: "ok" },
+      { key: "billing", state: "fail", cause: "alerting" },
+    ],
+  }
+
+  it("starts at the first column, on one line with its margin", () => {
+    const frame = frameOf(
+      <Box flexDirection="column">
+        <StatusStripLine strip={strip} width={45} now={NOW} narrow />
+        <Text>END</Text>
+      </Box>,
+    )
+    const lines = frame.split("\n")
+    expect(lines[0]).toBe(`billing: ${FAIL} alerting   ${OK} 1 fine`)
+    expect(lines.findIndex((line) => line.includes("END"))).toBe(2)
+  })
+
+  it("keeps the same two rows while loading and with nothing configured", () => {
+    for (const state of [undefined, null]) {
+      const frame = frameOf(
+        <Box flexDirection="column">
+          <StatusStripLine strip={state} label="services" width={45} narrow />
+          <Text>END</Text>
+        </Box>,
+      )
+      const lines = frame.split("\n")
+      expect(lines[0]!.startsWith(" ")).toBe(false)
+      expect(lines.findIndex((line) => line.includes("END"))).toBe(2)
+    }
+  })
+})
