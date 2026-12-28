@@ -16,7 +16,9 @@
  * forty-five columns: `Migrate … Go 1.22` keeps the version and loses the
  * subject, and two siblings under one ticket read as the same row. There the
  * key beside the title already says which item it is, so the title spends
- * every cell it has on its opening words.
+ * every cell it has on its opening words. The cut falls between two words, never
+ * inside one: `API ga…` makes the reader finish the word before they can read
+ * the row. Only a single word longer than the budget is cut where it stands.
  */
 export const truncate = (
   input: string,
@@ -25,7 +27,12 @@ export const truncate = (
 ): string => {
   const str = input.replace(/️/g, "")
   if (str.length <= max) return str
-  if (keep === "head") return `${str.slice(0, Math.max(0, max - 1)).trimEnd()}…`
+  if (keep === "head") {
+    const room = Math.max(0, max - 1)
+    const cut = str.slice(0, room)
+    const space = /\s/.test(str[room] ?? "") ? room : cut.search(/\s\S*$/)
+    return `${space > 0 ? cut.slice(0, space).replace(/[\s:,;·—–-]+$/, "") : cut}…`
+  }
   const half = Math.floor((max - 1) / 2)
   return `${str.slice(0, half)}…${str.slice(-half)}`
 }

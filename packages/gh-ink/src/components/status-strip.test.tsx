@@ -541,7 +541,7 @@ describe("StatusStripLine", () => {
 
 /*
  * At forty-five columns the wide line had room for its title, the fine count
- * and one failure, and counted the rest. A reader on a phone wants the names:
+ * and one failure, and counted the rest one state at a time. A reader on a phone wants the names:
  * which service, and since when. So the narrow line drops what the row above
  * it already says and spends the width on what is alerting.
  */
@@ -557,9 +557,9 @@ describe("stripRows: the narrow line", () => {
       { key: "cron", state: "ok" },
     ],
   }
-  const named = `ledger: ${FAIL} alerting 23m   billing: ${WARN} errors`
+  const named = `ledger ${FAIL} alerting 23m · billing ${WARN} errors`
 
-  it("names what is alerting, with no title and no age", () => {
+  it("names what needs you, with no title and no age", () => {
     const row = stripRows(twoAlerts, 45, NOW, true)
     expect(row.title).toBe("")
     expect(row.age).toBe("")
@@ -573,7 +573,7 @@ describe("stripRows: the narrow line", () => {
   })
 
   it("adds the fine count only once the names are paid for", () => {
-    const withTail = `${named}   ${OK} 3 fine`
+    const withTail = `${named} · ${OK} 3 fine`
     expect(stripRows(twoAlerts, withTail.length, NOW, true).issues).toBe(
       withTail,
     )
@@ -582,10 +582,57 @@ describe("stripRows: the narrow line", () => {
     )
   })
 
-  it("folds the least actionable first, as the wide line does", () => {
-    const row = stripRows(badDay, 45, NOW, true)
-    expect(row.issues).toBe(
-      `billing: ${FAIL} alerting   ${WARN} 2   build ${FAIL} 2   ? 2 no data`,
+  // Counted per state, the same day read "⚠ 2   build ✕ 2   ? 2 no data" and
+  // pushed the one failure off the line. The failure stays named.
+  it("names the worst and counts the rest in words", () => {
+    expect(stripRows(badDay, 45, NOW, true).issues).toBe(
+      `billing ${FAIL} alerting · 3 more need you`,
+    )
+    expect(stripRows(badDay, 20, NOW, true).issues).toBe(`${WARN} 4 need you`)
+  })
+
+  it("names every one of them where there is room, the red builds too", () => {
+    expect(stripRows(badDay, 100, NOW, true).issues).toBe(
+      `billing ${FAIL} alerting · search ${WARN} slow build ${FAIL} · ` +
+        `events ${WARN} errors · payments build ${FAIL} · ? 2 not checked`,
+    )
+  })
+
+  it("keeps the worst of several causes before it gives up a name", () => {
+    const strip: StatusStrip = {
+      title: "services",
+      items: [
+        { key: "ledger", state: "fail", cause: "alerting · errors · slow" },
+        { key: "billing", state: "warn", cause: "errors" },
+      ],
+    }
+    expect(stripRows(strip, 60, NOW, true).issues).toBe(
+      `ledger ${FAIL} alerting, errors, slow · billing ${WARN} errors`,
+    )
+    expect(stripRows(strip, 40, NOW, true).issues).toBe(
+      `ledger ${FAIL} alerting · billing ${WARN} errors`,
+    )
+  })
+
+  it("never says how many are fine while hiding how many were not checked", () => {
+    for (let width = 1; width <= 160; width++) {
+      const { issues } = stripRows(badDay, width, NOW, true)
+      if (issues.includes("fine")) expect(issues).toContain("not checked")
+    }
+    expect(stripRows(badDay, 160, NOW, true).issues).toContain(`${OK} 3 fine`)
+  })
+
+  it("says in words when nothing was checked", () => {
+    const strip: StatusStrip = {
+      title: "services",
+      note: "monitoring unreachable",
+      items: [
+        { key: "api", state: "unknown" },
+        { key: "auth", state: "unknown" },
+      ],
+    }
+    expect(stripRows(strip, 45, NOW, true).issues).toBe(
+      "? 2 not checked, monitoring unreachable",
     )
   })
 
@@ -607,7 +654,7 @@ describe("stripRows: the narrow line", () => {
     }
     // The guard on the guard: the loop above proves nothing if the line never
     // had to be cut.
-    expect(stripRows(badDay, 12, NOW, true).issues.endsWith("…")).toBe(true)
+    expect(stripRows(badDay, 8, NOW, true).issues.endsWith("…")).toBe(true)
   })
 })
 
@@ -629,7 +676,7 @@ describe("StatusStripLine, narrow", () => {
       </Box>,
     )
     const lines = frame.split("\n")
-    expect(lines[0]).toBe(`billing: ${FAIL} alerting   ${OK} 1 fine`)
+    expect(lines[0]).toBe(`billing ${FAIL} alerting · ${OK} 1 fine`)
     expect(lines.findIndex((line) => line.includes("END"))).toBe(2)
   })
 

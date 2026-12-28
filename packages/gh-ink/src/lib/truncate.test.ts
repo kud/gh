@@ -22,6 +22,14 @@ describe("truncate", () => {
     expect(truncate("Migrate auth service", 9, "head")).toBe("Migrate…")
   })
 
+  it("cuts the head between two words, never inside one", () => {
+    const title = "Migrate auth service to Go 1.22"
+    expect(truncate(title, 16, "head")).toBe("Migrate auth…")
+    // The cut that lands on a space keeps the word before it.
+    expect(truncate(title, 21, "head")).toBe("Migrate auth service…")
+    expect(truncate("feat(auth): retry", 13, "head")).toBe("feat(auth)…")
+  })
+
   it("never returns more than it was given room for", () => {
     for (const max of [0, 1, 2, 3, 7])
       expect(truncate("abcdefghij", max, "head").length).toBeLessThanOrEqual(

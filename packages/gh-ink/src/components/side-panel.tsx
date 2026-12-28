@@ -127,6 +127,10 @@ const KEY_COLS = 10
 const BAR_COLS = 10
 const FRACTION_COLS = 5
 const GUTTER = "  "
+// The least the live cell can say anything in: `2 on board`. Below it, on a
+// rail that has a narrow terminal to itself, the bar goes and the fraction
+// beside it says the same thing.
+const LIVE_MIN = 10
 const FACTS_FIXED =
   FACTS_INDENT + KEY_COLS + BAR_COLS + FRACTION_COLS + GUTTER.length * 3
 
@@ -212,7 +216,7 @@ const percentOf = (done: number, total: number): number =>
 // monochrome terminal — can read, since `ProgressBar` tells fill from track by
 // lightness alone. Grey rather than a hue: progress is a shape, not a verdict,
 // and the row's one accent is the arrow.
-const Progress = ({ row }: { row: SidebarRow }) => {
+const Progress = ({ row, bars }: { row: SidebarRow; bars: boolean }) => {
   const fraction = fractionOf(row)
   const bar =
     row.done !== undefined && row.total !== undefined && row.total > 0 ? (
@@ -226,9 +230,9 @@ const Progress = ({ row }: { row: SidebarRow }) => {
     )
   return (
     <>
-      {bar}
+      {bars ? bar : null}
       <Text color={colors.secondary}>
-        {GUTTER + fraction.padStart(FRACTION_COLS)}
+        {(bars ? GUTTER : "") + fraction.padStart(FRACTION_COLS)}
       </Text>
     </>
   )
@@ -303,7 +307,9 @@ const RailSection = ({
   cursor: number
 }) => {
   const labelCols = content - MARKS
-  const liveCols = content - FACTS_FIXED
+  const bars = content - FACTS_FIXED >= LIVE_MIN
+  const liveCols =
+    content - FACTS_FIXED + (bars ? 0 : BAR_COLS + GUTTER.length)
   const capacity =
     height === undefined
       ? sidebar.rows.length
@@ -369,13 +375,15 @@ const RailSection = ({
                 <Text color={colors.secondary}>
                   {row.key.padEnd(KEY_COLS) + GUTTER}
                 </Text>
-                <Progress row={row} />
+                <Progress row={row} bars={bars} />
                 {/* The one bright figure on the facts line: it is what the rail
                     is sorted by, and it is the question "is this moving". */}
                 <Text>
                   {GUTTER +
                     (row.live !== undefined
-                      ? liveLabel(row.live).slice(0, liveCols)
+                      ? bars
+                        ? liveLabel(row.live).slice(0, liveCols)
+                        : truncateWords(liveLabel(row.live), liveCols)
                       : "")}
                 </Text>
               </Box>

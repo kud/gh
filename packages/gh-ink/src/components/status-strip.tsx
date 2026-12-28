@@ -390,46 +390,130 @@ const clipSpans = (spans: StripSpan[], max: number): StripSpan[] => {
   return [...out, dim("…")]
 }
 
+const NARROW_GAP = dim(" · ")
+
+// `ledger ✕ alerting 23m`: the wide item without its colon, and with no `·`
+// inside it, because here the dot is what separates two services. `brief` keeps
+// the first of several causes; the host lists the worst one first.
+const narrowItemSpans = (
+  item: StripItem,
+  now: number,
+  brief: boolean,
+): StripSpan[] => {
+  const spans: StripSpan[] = [{ text: item.key }, { text: " " }]
+  if (item.state === "fail" || item.state === "warn") {
+    const color = item.state === "fail" ? colors.error : colors.warning
+    const causes = (item.cause ?? "").split(" · ")
+    const words = [
+      brief ? causes[0] : causes.join(", "),
+      ageLabel(item.since, now),
+    ].filter(Boolean)
+    spans.push({
+      text: item.state === "fail" ? FAIL : WARN,
+      color,
+      bold: true,
+    })
+    if (words.length) spans.push({ text: ` ${words.join(" ")}`, color })
+    if (item.alarm) spans.push({ text: " " })
+  }
+  if (item.alarm) spans.push(...buildSpans())
+  return spans
+}
+
 /**
- * The strip's line on a narrow terminal: what is alerting, and nothing else
- * that would cost it a name.
+ * The strip's line on a narrow terminal: what needs you, by name.
  *
  * The wide line spends twelve cells on its title and reserves the fine count
  * before it names a problem, which is right at 120 columns and leaves forty-five
  * with room for one failure and a row of counts. Here the order is the other
  * way round. The title goes, since the row sits directly under the board's own
  * name, and the age goes, since the header beside it already says how fresh
- * the board is. The same candidates are then tried against the WHOLE width,
- * and the fine count rides along only when what is left still holds it. A calm
- * strip says `✓ all N fine`, as it does wide: the row is one line in every
- * state, so the board below never moves when a service turns red.
+ * the board is.
+ *
+ * What does not fit by name is counted in words, `2 more need you`, not in one
+ * mark and number per state: four such counts take the room of the name the
+ * reader came for. After the names come the failures the host calls known, then
+ * the readings nobody has, then the fine ones, in that order and stopping at the
+ * first that does not fit, so a line never says "3 fine" while hiding that two
+ * others were not checked. A calm strip says `✓ all N fine`, as it does wide:
+ * one line in every state, so the board below never moves when a service turns
+ * red.
  */
 const narrowStripRows = (
   strip: StatusStrip,
   width: number,
   now: number,
 ): StripRows => {
-  const candidates = issueCandidates(strip, now)
-  const chosen =
-    candidates.find((c) => widthOf(c.spans) <= width) ??
-    candidates[candidates.length - 1]!
-  const fineCount = strip.items.some((i) => rankOf(i) !== null)
-    ? strip.items.filter((i) => rankOf(i) === null).length
-    : 0
-  const tail: StripSpan[] =
-    fineCount > 0
+  const ranked = strip.items.map((item) => ({ item, rank: rankOf(item) }))
+  const count = (rank: Rank | null) =>
+    ranked.filter((r) => r.rank === rank).length
+  const urgent = ranked
+    .filter(({ rank }) => rank === "fail" || rank === "warn" || rank === "build")
+    .sort((a, b) => SEVERITY[a.rank!] - SEVERITY[b.rank!])
+    .map(({ item }) => item)
+
+  const lineOf = (named: number, brief: boolean): StripSpan[] => {
+    const rest = urgent.length - named
+    const words = `${rest}${named > 0 ? " more" : ""} ${rest === 1 ? "needs" : "need"} you`
+    return joinWith(
+      [
+        ...urgent
+          .slice(0, named)
+          .map((item) => narrowItemSpans(item, now, brief)),
+        ...(rest > 0
+          ? [
+              [
+                { text: named > 0 ? "" : `${WARN} `, color: colors.warning },
+                { text: words },
+              ],
+            ]
+          : []),
+      ],
+      NARROW_GAP,
+    )
+  }
+  const lines = [lineOf(urgent.length, false)]
+  for (let named = urgent.length; named >= 0; named--)
+    lines.push(lineOf(named, true))
+  let spans = lines.find((line) => widthOf(line) <= width) ?? lines.at(-1)!
+
+  const settled = count("settled")
+  const unknown =
+    strip.note === undefined
+      ? count("unknown")
+      : strip.items.filter((i) => i.state === "unknown").length
+  const fine = count(null)
+  const tails: StripSpan[][] = [
+    ...(settled ? [countSpans("settled", settled)] : []),
+    ...(unknown || strip.items.length === 0
       ? [
-          { text: ITEM_GAP },
-          { text: OK, color: colors.success },
-          { text: ` ${fineCount} fine` },
+          [
+            dim(
+              strip.items.length === 0
+                ? "? not checked"
+                : `? ${unknown} not checked${strip.note ? `, ${strip.note}` : ""}`,
+            ),
+          ],
         ]
-      : []
-  const spans = clipSpans(
-    widthOf(chosen.spans) + widthOf(tail) <= width
-      ? [...chosen.spans, ...tail]
-      : chosen.spans,
-    width,
-  )
+      : []),
+    ...(fine
+      ? [
+          [
+            { text: OK, color: colors.success },
+            {
+              text:
+                fine === strip.items.length ? ` all ${fine} fine` : ` ${fine} fine`,
+            },
+          ],
+        ]
+      : []),
+  ]
+  for (const tail of tails) {
+    const next = spans.length ? [...spans, NARROW_GAP, ...tail] : tail
+    if (spans.length && widthOf(next) > width) break
+    spans = next
+  }
+  spans = clipSpans(spans, width)
   return { issues: textOf(spans), age: "", spans, title: "" }
 }
 
@@ -531,7 +615,7 @@ export const StatusStripLine = ({
   width: number
   now?: number
   /**
-   * The row is on a narrow terminal: no title, no age, and what is alerting
+   * The row is on a narrow terminal: no title, no age, and what needs you
    * named before anything is counted — see `narrowStripRows`. Still one line
    * and one margin, in every state.
    */
@@ -556,7 +640,9 @@ export const StatusStripLine = ({
     return (
       <Box marginBottom={1} height={1} overflow="hidden">
         <Text dimColor wrap="truncate-end">
-          {`${indent}${stripGlyph("unknown")[0]} ${label}  no signal / not configured`}
+          {`${indent}${stripGlyph("unknown")[0]} ${label}  ${
+            narrow ? "not checked" : "no signal / not configured"
+          }`}
         </Text>
       </Box>
     )

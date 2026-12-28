@@ -156,7 +156,8 @@ afterAll(() => {
 })
 
 describe("a key on a narrow terminal", () => {
-  for (const cols of [60, 80, 100, 105, 120])
+  // 45 is a phone: no frame, so its height is another sum.
+  for (const cols of [45, 60, 80, 100, 105, 120])
     for (const rows of [20, 40]) {
       it(`moves the cursor without clearing the screen @ ${cols}x${rows}`, async () => {
         const t = await mount(cols, rows)
