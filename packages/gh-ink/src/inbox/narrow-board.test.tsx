@@ -127,6 +127,13 @@ const STRIP: StatusStrip = {
 
 const pause = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms))
 
+// A fixed wait is a bet on the machine: a loaded runner had drawn nothing after
+// sixty milliseconds. So wait for the draw, then for it to settle.
+const drawn = async (ready: () => boolean) => {
+  for (let waited = 0; !ready() && waited < 3000; waited += 20) await pause(20)
+  await pause()
+}
+
 const mount = async (
   columns: number,
   { rows = 34, sections = SECTIONS }: { rows?: number; sections?: Section[] } = {},
@@ -160,18 +167,20 @@ const mount = async (
       patchConsole: false,
     },
   )
-  await pause(150)
+  await drawn(() => stdout.lastFrame().includes("just now"))
   return {
     frame: () => stdout.lastFrame(),
     press: async (key: string) => {
+      const before = stdout.frames.length
       stdin.press(key)
-      await pause()
+      await drawn(() => stdout.frames.length > before)
       return stdout.lastFrame()
     },
     resize: async (next: number) => {
+      const before = stdout.frames.length
       stdout.columns = next
       stdout.emit("resize")
-      await pause()
+      await drawn(() => stdout.frames.length > before)
       return stdout.lastFrame()
     },
     done: () => {

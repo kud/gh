@@ -102,7 +102,19 @@ const Drill = () => {
 
 const pause = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms))
 
-const mount = async (cols: number, rows: number, cacheKey?: string) => {
+// A fixed wait is a bet on the machine: a loaded runner had drawn nothing after
+// sixty milliseconds. So wait for the draw, then for it to settle.
+const drawn = async (ready: () => boolean) => {
+  for (let waited = 0; !ready() && waited < 3000; waited += 20) await pause(20)
+  await pause()
+}
+
+const mount = async (
+  cols: number,
+  rows: number,
+  cacheKey?: string,
+  until = "pull request number",
+) => {
   const stdout = new FakeStdout(cols, rows)
   const stdin = new FakeStdin()
   const instance = render(
@@ -125,13 +137,13 @@ const mount = async (cols: number, rows: number, cacheKey?: string) => {
       patchConsole: false,
     },
   )
-  await pause(150)
+  await drawn(() => stdout.written.includes(until))
   return {
     // What one key wrote: how often it cleared, and the text it drew.
     press: async (key: string) => {
       stdout.written = ""
       stdin.press(key)
-      await pause()
+      await drawn(() => stdout.written !== "")
       return {
         clears: stdout.written.split(CLEAR).length - 1,
         text: stdout.written.replace(ANSI, ""),
@@ -213,7 +225,7 @@ describe("a key on a narrow terminal", () => {
       }
     }
     ageCache(process.env.XDG_CACHE_HOME!)
-    const t = await mount(120, 30, "narrow")
+    const t = await mount(120, 30, "narrow", "auto-refresh paused")
     const paused = t.seen()
     const moved = await t.press(DOWN)
     t.done()
