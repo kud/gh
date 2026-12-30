@@ -97,6 +97,7 @@ import {
 } from "./diff.js"
 import type { Transient } from "./diff.js"
 import {
+  CHANGE_PROBE_MS,
   LIVE_POLL_MS,
   LIVE_QUIET_MS,
   patchInPlace,
@@ -7603,6 +7604,9 @@ export const App = ({
   rowFetcher,
   livePollMs = LIVE_POLL_MS,
   liveQuietMs = LIVE_QUIET_MS,
+  changeProbe,
+  changeProbeMs = CHANGE_PROBE_MS,
+  autoApply = false,
 }: {
   fetcher: () => Promise<{
     sections: Section[]
@@ -7664,8 +7668,24 @@ export const App = ({
   } | null>
   /** How often settling rows are re-read — see `LIVE_POLL_MS`. */
   livePollMs?: number
-  /** How long the keyboard must rest before a row may change group — see `LIVE_QUIET_MS`. */
+  /** How long the keyboard must rest before a row may change group or auto-apply — see `LIVE_QUIET_MS`. */
   liveQuietMs?: number
+  /**
+   * Cheap change probe (e.g. `createNotificationsProbe()` from `@kud/gh` using
+   * REST `/notifications` with `If-Modified-Since`). Polled every
+   * `changeProbeMs` while browsing and within budget; triggers a background
+   * full `fetcher()` only when it resolves to `true`.
+   */
+  changeProbe?: () => Promise<boolean>
+  /** How often `changeProbe` runs — see `CHANGE_PROBE_MS`. */
+  changeProbeMs?: number
+  /**
+   * Apply background fetches automatically once the keyboard has been quiet
+   * for `liveQuietMs` (and no drill is open), using the existing transit marks
+   * and cursor anchoring instead of parking behind `r apply`. Manual `r`
+   * remains as an immediate apply / forced refresh. Default `false`.
+   */
+  autoApply?: boolean
   // What this inbox is called, for the loading line. The shell is host-agnostic;
   // only the host knows whether it is a cockpit, a board, or something else.
   title?: string
@@ -8396,6 +8416,65 @@ export const App = ({
     )
     return () => clearTimeout(timer)
   }, [regroupRev, liveQuietMs])
+
+  /*
+   * Layer 2: cheap change probe (e.g. conditional REST /notifications).
+   * Polled on `changeProbeMs` while browsing and within budget; triggers a
+   * full background `revalidate(false)` only when the probe says something
+   * moved. Errors stay silent so a transient blip leaves the board standing.
+   */
+  const probeInFlight = useRef(false)
+  const probeTick = useRef<() => void>(() => {})
+  probeTick.current = () => {
+    if (!changeProbe || probeInFlight.current) return
+    if (!canAffordAuto()) {
+      setSkippedForBudget(true)
+      return
+    }
+    probeInFlight.current = true
+    changeProbe()
+      .then((changed) => {
+        if (changed) revalidate(false)
+      })
+      .catch(() => {})
+      .finally(() => {
+        probeInFlight.current = false
+      })
+  }
+  const probeActive = Boolean(changeProbe) && state.phase === "browse"
+  useEffect(() => {
+    if (!probeActive) return
+    const timer = setInterval(() => probeTick.current(), changeProbeMs)
+    return () => clearInterval(timer)
+  }, [probeActive, changeProbeMs])
+
+  /*
+   * Layer 3: auto-apply full background fetches once the keyboard rests.
+   * Holds `pending` while keys are being pressed or a drill is open (so `r`
+   * can still force an immediate apply), then lands it through `showData` with
+   * the existing transit marks, tab pulse, and cursor-key anchor.
+   */
+  const landPending = useRef<() => boolean>(() => true)
+  landPending.current = () => {
+    if (!pending) return true
+    if (state.phase !== "browse") return false
+    showData(pending.sections, pending.login)
+    return true
+  }
+  useEffect(() => {
+    if (!autoApply || !pending) return
+    let timer: ReturnType<typeof setTimeout>
+    const attempt = () => {
+      const wait = regroupWait(lastTouchAt.current, Date.now(), liveQuietMs)
+      if (wait === 0 && landPending.current()) return
+      timer = setTimeout(attempt, Math.max(wait, 250))
+    }
+    timer = setTimeout(
+      attempt,
+      regroupWait(lastTouchAt.current, Date.now(), liveQuietMs),
+    )
+    return () => clearTimeout(timer)
+  }, [autoApply, pending, liveQuietMs, state.phase])
 
   /*
    * Patches the reader made ahead of the server, keyed by row. A ref because

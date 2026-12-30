@@ -14,6 +14,16 @@ import { keyOf } from "./diff.js"
 export const LIVE_POLL_MS = 30_000
 
 /**
+ * How often the cheap change probe asks whether anything on GitHub moved.
+ *
+ * Sixty seconds matches GitHub's `X-Poll-Interval` on REST `/notifications`.
+ * A conditional `304 Not Modified` costs zero GraphQL points, so an idle board
+ * watches for new review requests and replies without polling the full 73-point
+ * query on a timer.
+ */
+export const CHANGE_PROBE_MS = 60_000
+
+/**
  * How long the keyboard must be quiet before a row is allowed to change GROUP.
  *
  * Status ticks in place at once: a glyph turning from running to passed moves

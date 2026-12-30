@@ -260,4 +260,143 @@ describe("live rows", () => {
     )
     instance.unmount()
   })
+
+  it("spends zero full fetches while changeProbe reports no changes", async () => {
+    let fetches = 0
+    let probes = 0
+    const stdout = new FakeStdout(120, 30)
+    const stdin = new FakeStdin()
+    const instance = render(
+      <App
+        fetcher={async () => {
+          fetches += 1
+          return {
+            sections: [
+              { id: "open", label: "Open", items: [pr(2, STILL, "approved")] },
+            ],
+            login: "kud",
+          }
+        }}
+        changeProbe={async () => {
+          probes += 1
+          return false
+        }}
+        changeProbeMs={40}
+        title="cockpit"
+        detailFor={() => null}
+      />,
+      {
+        stdout: stdout as never,
+        stdin: stdin as never,
+        debug: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+      },
+    )
+    await frameWith(stdout, (f) => f.includes(STILL), "with the board")
+    while (probes < 3) await after(25)
+    expect(fetches).toBe(1)
+    instance.unmount()
+  })
+
+  it("refetches on changeProbe=true and auto-applies only once the keyboard rests", async () => {
+    let fetches = 0
+    let fired = false
+    const ARRIVAL = "a new review request"
+    const stdout = new FakeStdout(120, 30)
+    const stdin = new FakeStdin()
+    const instance = render(
+      <App
+        fetcher={async () => {
+          fetches += 1
+          return {
+            sections: [
+              {
+                id: "open",
+                label: "Open",
+                items:
+                  fetches === 1
+                    ? [pr(2, STILL, "approved")]
+                    : [pr(2, STILL, "approved"), pr(3, ARRIVAL, "waiting")],
+              },
+            ],
+            login: "kud",
+          }
+        }}
+        changeProbe={async () => {
+          if (fired) return false
+          fired = true
+          return true
+        }}
+        changeProbeMs={40}
+        autoApply
+        liveQuietMs={250}
+        title="cockpit"
+        detailFor={() => null}
+      />,
+      {
+        stdout: stdout as never,
+        stdin: stdin as never,
+        debug: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+      },
+    )
+    await frameWith(stdout, (f) => f.includes(STILL), "with the board")
+    stdin.press("\u001B[B")
+    const typing = setInterval(() => stdin.press("\u001B[B"), 60)
+    await frameWith(
+      stdout,
+      (f) => f.includes("r apply"),
+      "with the background fetch held while typing",
+    )
+    expect(stdout.lastFrame()).not.toContain(ARRIVAL)
+    clearInterval(typing)
+    await frameWith(
+      stdout,
+      (f) => f.includes(ARRIVAL) && !f.includes("r apply"),
+      "with the arrival auto-applied once quiet",
+    )
+    expect(fetches).toBe(2)
+    instance.unmount()
+  })
+
+  it("pauses changeProbe when the GraphQL budget cannot afford two fetches", async () => {
+    let probes = 0
+    const stdout = new FakeStdout(120, 30)
+    const stdin = new FakeStdin()
+    const instance = render(
+      <App
+        fetcher={async () => ({
+          sections: [
+            { id: "open", label: "Open", items: [pr(2, STILL, "approved")] },
+          ],
+          login: "kud",
+          budget: {
+            cost: 73,
+            remaining: 100,
+            resetAt: new Date(Date.now() + 600_000).toISOString(),
+          },
+        })}
+        changeProbe={async () => {
+          probes += 1
+          return true
+        }}
+        changeProbeMs={40}
+        title="cockpit"
+        detailFor={() => null}
+      />,
+      {
+        stdout: stdout as never,
+        stdin: stdin as never,
+        debug: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+      },
+    )
+    await frameWith(stdout, (f) => f.includes(STILL), "with the board")
+    await after(160)
+    expect(probes).toBe(0)
+    instance.unmount()
+  })
 })
