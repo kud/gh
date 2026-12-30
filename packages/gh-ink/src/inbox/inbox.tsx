@@ -8714,9 +8714,20 @@ export const App = ({
         ) : null}
         {/* The reserved slot shows a spinner here the way the strip does —
             before any answer exists, the reservation is the whole state. Once
-            the fetch is over it shows what the fetch answered, and after a
-            failure it holds its row without spinning. */}
-        {hasFocusSlot ? (
+            the fetch is over it shows what the fetch answered, in the narrow
+            form where the board would use it, and after a failure it holds its
+            row without spinning. */}
+        {hasFocusSlot &&
+        narrow &&
+        state.phase === "empty" &&
+        focus !== undefined ? (
+          <NarrowFocusLine
+            focus={focus}
+            label={focusLabel ?? DEFAULT_FOCUS_LABEL}
+            empty={focusEmpty ?? DEFAULT_FOCUS_EMPTY}
+            cols={frameCols}
+          />
+        ) : hasFocusSlot ? (
           <FocusSlotLine
             focus={state.phase === "empty" ? focus : undefined}
             settled={state.phase !== "loading"}

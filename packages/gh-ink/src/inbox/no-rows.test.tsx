@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events"
 import React from "react"
 import { render } from "ink"
 import { App } from "./inbox.js"
+import type { FocusSlot } from "./focus-slot.js"
 import type { GHItem, Section } from "./inbox.js"
 
 // A first fetch that comes back with nothing used to console.log and
@@ -73,12 +74,13 @@ const mount = async (
   fetcher: () => Promise<{
     sections: Section[]
     login: string
-    focus?: null
+    focus?: FocusSlot | null
   }>,
   emptyHint?: string,
   focusLabel?: string,
+  columns = 120,
 ) => {
-  const stdout = new FakeStdout(120, 44)
+  const stdout = new FakeStdout(columns, 44)
   const stdin = new FakeStdin()
   const instance = render(
     <App
@@ -193,6 +195,29 @@ describe("no rows to browse", () => {
       )
       expect(frame).toContain("Nothing open.")
       expect(frame).not.toMatch(SPINNING)
+    })
+
+    // Under 60 columns the board draws this row in its narrow form, and the
+    // frame with nothing open is the same board.
+    it("shows that answer in the narrow form on a narrow terminal", async () => {
+      const focus: FocusSlot = {
+        label: "focus",
+        ref: "#427",
+        title: "the one to look at next",
+        reason: "asked of you",
+        target: {
+          tab: "open",
+          url: "https://github.com/kud/some-repo/pull/427",
+        },
+      }
+      const frame = await mount(
+        async () => ({ sections: [], login: "kud", focus }),
+        undefined,
+        "focus",
+        45,
+      )
+      expect(frame).toContain("focus #427")
+      expect(frame).not.toContain(focus.reason)
     })
 
     it("takes the same rows whether it spins or not", async () => {
