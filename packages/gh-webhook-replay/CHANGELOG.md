@@ -1,5 +1,12 @@
 # @kud/gh-webhook-replay
 
+## 0.1.49
+
+### Patch Changes
+
+- Updated dependencies [3b166f3]
+  - @kud/gh-ink@0.92.0
+
 ## 0.1.48
 
 ### Patch Changes
