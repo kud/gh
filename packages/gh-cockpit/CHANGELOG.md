@@ -1,5 +1,12 @@
 # @kud/gh-cockpit
 
+## 0.18.1
+
+### Patch Changes
+
+- Updated dependencies [3b166f3]
+  - @kud/gh-ink@0.92.0
+
 ## 0.18.0
 
 ### Minor Changes
