@@ -39,6 +39,13 @@ import {
 } from "./multi-select.js"
 import { searchBarState } from "./search-bar.js"
 import { fitHints } from "./fit-hints.js"
+import {
+  isNarrow,
+  NarrowFocusLine,
+  NarrowPrRow,
+  NarrowTaskRow,
+  type NarrowParent,
+} from "./narrow-rows.js"
 import { trackWrite } from "../lib/writes.js"
 import {
   numberColumnsOf,
@@ -112,6 +119,8 @@ import {
   type StatusStrip,
 } from "../components/status-strip.js"
 import {
+  DEFAULT_FOCUS_EMPTY,
+  DEFAULT_FOCUS_LABEL,
   FocusSlotLine,
   FOCUS_JUMP_KEY,
   focusCellFor,
@@ -1051,6 +1060,22 @@ const treePrefix = (items: readonly AnyItem[], i: number): string => {
   return prefix + (isLastAtDepth(items, i) ? "└─ " : "├─ ")
 }
 
+// The nearest task above this row that it hangs from, for a narrow row that
+// need not say its ticket's title again.
+export const parentTaskOf = (
+  items: readonly AnyItem[],
+  i: number,
+): NarrowParent | undefined => {
+  let depth = treeDepthOf(items[i])
+  for (let j = i - 1; j >= 0 && depth > 0; j -= 1) {
+    const item = items[j]
+    if (treeDepthOf(item) >= depth) continue
+    if (item?.kind === "task") return { key: item.key, summary: item.summary }
+    depth = treeDepthOf(item)
+  }
+  return undefined
+}
+
 // The mark a top-level row its children hang from carries: a tee whose foot
 // meets the cell's bottom edge, so the stem below runs out of it as one line.
 const TREE_ROOT = "┬"
@@ -1592,8 +1617,27 @@ const MODAL_CHROME_COLS = 2 /* border */ + 1 * 2 /* paddingX */
  * mounted on — including the resize event a module-load sample never sees — so
  * it follows the `HelpModal` precedent there: a frame width is a property of
  * the terminal as it is, not as it was when the process started.
+ *
+ * Under `NARROW_COLS` there is no frame, so the content has the terminal.
  */
-const useFrameCols = (): number => useWindowSize().columns - FRAME_CHROME_COLS
+const useFrameCols = (): number => {
+  const { columns } = useWindowSize()
+  return isNarrow(columns) ? columns : columns - FRAME_CHROME_COLS
+}
+
+// The frame, and the rows its border takes. A box around a phone's terminal
+// says where the screen ends, which the phone already does, and it costs four
+// columns and two rows to say it.
+const FRAME_BORDER_ROWS = 2
+const frameStyle = (narrow: boolean): React.ComponentProps<typeof Box> =>
+  narrow
+    ? {}
+    : {
+        borderStyle: "round",
+        borderColor: FRAME_COLOR,
+        borderDimColor: true,
+        paddingX: FRAME_PAD_X,
+      }
 /*
  * The widest a PR row is ever drawn. Until 2026-10-02 the row took the whole
  * list width, and its trailing block (threads, size, age) is pinned right — so
@@ -2592,6 +2636,73 @@ const agoText = (ms: number): string => {
 const brandOf = (title: string): string =>
   `🚀 ${title[0].toUpperCase()}${title.slice(1)}`
 
+/**
+ * The header of a narrow terminal: `Cockpit · 11 items` and, at the right edge,
+ * how fresh that is. The login and the dashed rule go; a host's scope, or the
+ * open item inside a drill, is drawn after the count when it fits whole and in
+ * its place when it does not, since the tab's own pill still counts.
+ *
+ * One thing at the right, the one that asks for something: news waiting for
+ * `r`, then a budget running out, then a fetch in flight, then the age.
+ */
+const NarrowInboxHeader = ({
+  brand,
+  count,
+  scope,
+  status,
+  statusColor,
+  loading,
+  tight,
+  cols,
+}: {
+  brand: string
+  /** `11 items`, or nothing while there is nothing to count. */
+  count: string
+  scope?: string
+  status: string
+  statusColor?: string
+  loading?: boolean
+  /** The status strip follows on the next line, as the header's second half. */
+  tight: boolean
+  cols: number
+}) => {
+  const name = brand.replace(/^🚀 /, "")
+  const right = truncate(status, Math.max(1, cols - name.length - 2), "head")
+  const room = cols - name.length - (right ? right.length + 2 : 0)
+  const said = (parts: string[]) =>
+    parts
+      .filter(Boolean)
+      .map((part) => ` · ${part}`)
+      .join("")
+  const both = said([count, scope ?? ""])
+  const middle =
+    both.length <= room
+      ? both
+      : scope && room >= 11
+        ? said([truncate(scope, room - 3, "head")])
+        : said([count]).length <= room
+          ? said([count])
+          : ""
+  return (
+    <Box marginBottom={tight ? 0 : 1} height={1} overflow="hidden">
+      <Text color={colors.accent} bold>
+        {name}
+      </Text>
+      {loading ? (
+        <>
+          <Text>{"  "}</Text>
+          <Spinner />
+        </>
+      ) : null}
+      <Text dimColor>{middle}</Text>
+      <Box flexGrow={1} />
+      <Text color={statusColor} dimColor={!statusColor} bold={!!statusColor}>
+        {right}
+      </Text>
+    </Box>
+  )
+}
+
 const InboxHeader = ({
   sections,
   login,
@@ -2606,6 +2717,7 @@ const InboxHeader = ({
   pendingSummary,
   appliedSummary,
   fetchedAt,
+  tight = false,
 }: {
   sections: Section[]
   login: string
@@ -2627,8 +2739,11 @@ const InboxHeader = ({
   /** What the refresh you just applied did, held for as long as its marks are. */
   appliedSummary?: string
   fetchedAt?: number | null
+  /** Narrow only: no blank line under the header, the status strip follows. */
+  tight?: boolean
 }) => {
   const frameCols = useFrameCols()
+  const narrow = isNarrow(useWindowSize().columns)
   const total = totalCount(sections)
   // padStart, not padEnd: the count needs a stable width so the header doesn't
   // shuffle as it changes, but padding after the digits splits "47" from
@@ -2676,6 +2791,30 @@ const InboxHeader = ({
           ? [`updated ${agoText(fetchedAt)}`, undefined]
           : ["", undefined]
   const statusSeg = statusText ? statusText + "  " : ""
+
+  if (narrow) {
+    const [status, color] = hasPending
+      ? [statusText, statusColor]
+      : budgetLabel
+        ? [budgetLabel, budgetCritical ? "#FF5F5F" : colors.accent]
+        : refreshing || appliedSummary
+          ? [statusText, statusColor]
+          : [fetchedAt ? agoText(fetchedAt) : "", undefined]
+    return (
+      <NarrowInboxHeader
+        brand={brand}
+        count={
+          loading || quiet ? "" : `${total} item${total !== 1 ? "s" : ""}`
+        }
+        scope={scopeLabel}
+        status={status ?? ""}
+        statusColor={color}
+        loading={loading}
+        tight={tight}
+        cols={frameCols}
+      />
+    )
+  }
 
   // A LABEL, not a control, and the HOST'S WORD rather than one of ours. Which
   // side you are on is settled when the command starts, so a switch here would
@@ -2915,7 +3054,7 @@ export const CiStatusLine = ({
 const FENCE_COLS = 46
 
 const RepoHeaderRow = ({
-  repo,
+  repo: fullName,
   gap,
   active,
   cols,
@@ -2934,8 +3073,17 @@ const RepoHeaderRow = ({
   /** The selection wash, resolved by the row — see `selectionBackground`. */
   selectionBg?: string
 }) => {
+  // On a narrow terminal the fence itself is wider than the row. It stops at the
+  // row, and a name too long for what is left gives up its owner first: the
+  // repository is the half that tells two groups apart.
+  const fence = Math.min(FENCE_COLS, cols - 2)
+  const nameMax = fence - 8 /* `── `, a space and the shortest rule */
+  const repo =
+    cols >= FENCE_COLS + 2 || fullName.length <= nameMax
+      ? fullName
+      : truncate(fullName.split("/").pop() ?? fullName, nameMax, "head")
   const label = `── ${repo} `
-  const fill = Math.max(4, FENCE_COLS - label.length)
+  const fill = Math.max(4, fence - label.length)
   const rule = "─".repeat(fill)
   // marginTop stays a margin, not padding: the gap row is unpainted either way,
   // and padding would carry the wash into it.
@@ -3412,6 +3560,8 @@ const ItemRow = ({
   activity,
   activityFrame = 0,
   promptTyped = "",
+  narrow = false,
+  parent,
 }: {
   item: AnyItem
   active: boolean
@@ -3506,6 +3656,10 @@ const ItemRow = ({
   activityFrame?: number
   /** What has been typed into this row's prompt so far. */
   promptTyped?: string
+  /** The terminal is under `NARROW_COLS` — see `narrow-rows.tsx`. */
+  narrow?: boolean
+  /** Narrow only: the task this row hangs under, whose title it need not repeat. */
+  parent?: NarrowParent
 }) => {
   // One vocabulary, because the row is saying the same thing either way: it is
   // leaving. Who caused it is the flash's business — the row's is that it will
@@ -3575,7 +3729,13 @@ const ItemRow = ({
         <Text color={colors.info}>{selectionGutter(active, selected)}</Text>
         <Text bold>{item.label}</Text>
         <Text dimColor={!active}>
-          {" " + "─".repeat(Math.max(4, FENCE_COLS - item.label.length - 1))}
+          {" " +
+            "─".repeat(
+              Math.max(
+                4,
+                Math.min(FENCE_COLS, cols - 2) - item.label.length - 1,
+              ),
+            )}
         </Text>
       </Box>
     )
@@ -3595,6 +3755,23 @@ const ItemRow = ({
         <Text backgroundColor={tonalColors.muted.fill} color={colors.secondary}>
           {` ${item.side} `}
         </Text>
+      </Box>
+    )
+
+  // Narrow, the chevron and the cursor share the gutter, so a band's words start
+  // on the column its keys start on. The cursor replaces the chevron while it
+  // stands there; the bold label is still what makes the line a header.
+  if (item.kind === "subgroup-header" && narrow)
+    return (
+      <Box marginTop={gap ? 1 : 0} width={cols} backgroundColor={selBg}>
+        {active || selected ? (
+          <Text color={colors.info}>{selectionGutter(active, selected)}</Text>
+        ) : (
+          <Text color={colors.accent} bold>
+            {"» "}
+          </Text>
+        )}
+        <Text bold>{truncate(item.label, cols - 2, "head")}</Text>
       </Box>
     )
 
@@ -3639,6 +3816,18 @@ const ItemRow = ({
       </Box>
     )
 
+  // `changed` is deliberately absent: the row changed, it did not arrive and it
+  // is not leaving, so its title reads exactly as it did before. The glyph is
+  // what says something happened.
+  const motion: RowMotion | undefined =
+    transient === "out"
+      ? "withdrawn"
+      : transient && isDeparture(transient)
+        ? "departing"
+        : transient && isArrival(transient)
+          ? "arriving"
+          : undefined
+
   if (item.kind === "task") {
     const note = item.note ?? ""
     const warning = item.warning ?? ""
@@ -3669,6 +3858,31 @@ const ItemRow = ({
           : isArrival(transient)
             ? (TRANSIT_IN_FRAMES[rampAt(TRANSIT_IN_FRAMES.length)] as string)
             : "\u25C9"
+    if (narrow)
+      return (
+        <NarrowTaskRow
+          item={item}
+          cols={cols}
+          active={active}
+          selected={selected}
+          selectionBg={selBg}
+          gap={gap}
+          prefix={prefix}
+          transit={
+            pending
+              ? { glyph: transitIcon }
+              : transient
+                ? { glyph: transitIcon, color: TRANSIT_COLOUR[transient] }
+                : undefined
+          }
+          motion={motion}
+          farewell={
+            farewellLabel
+              ? { label: farewellLabel, color: TRANSIT_COLOUR.out }
+              : undefined
+          }
+        />
+      )
     // The prefix term is new here and easy to miss: a task row had no indent
     // to price until stories became tasks hanging under an epic, so this
     // budget never carried one and a depth-1 story overflowed by exactly its
@@ -3901,17 +4115,6 @@ const ItemRow = ({
               color: TRANSIT_COLOUR[transient],
             }
           : undefined
-  // `changed` is deliberately absent: the row changed, it did not arrive and it
-  // is not leaving, so its title reads exactly as it did before. The glyph above
-  // is what says something happened.
-  const motion: RowMotion | undefined =
-    transient === "out"
-      ? "withdrawn"
-      : transient && isDeparture(transient)
-        ? "departing"
-        : transient && isArrival(transient)
-          ? "arriving"
-          : undefined
   // Never both: a row merged from here is already being announced, and stacking
   // GONE onto MERGED would report one departure twice. Both are built anyway
   // rather than one being chosen, because the budget on the other side charges
@@ -3928,6 +4131,24 @@ const ItemRow = ({
       ? [{ label: farewellLabel, color: TRANSIT_COLOUR.out }]
       : []),
   ]
+
+  if (narrow)
+    return (
+      <NarrowPrRow
+        item={item}
+        cols={cols}
+        active={active}
+        selected={selected}
+        selectionBg={selBg}
+        login={login}
+        prefix={prefix}
+        parent={parent}
+        numberCols={numberCols}
+        icon={icon}
+        motion={motion}
+        announcements={announcements}
+      />
+    )
 
   return (
     <PrRow
@@ -4346,6 +4567,27 @@ const groupLines = (group: LegendColumn[]): LegendLine[] =>
     ]
   })
 
+// On a narrow terminal a label longer than its column goes on beneath itself
+// rather than being cut: the legend is the one place that spells a thing out, so
+// `your tickets, ready to st…` defeats it. Each continuation is a line of its
+// own, so the window scrolls over it like any other.
+const wrapLabels = (lines: LegendLine[], width: number): LegendLine[] =>
+  lines.flatMap((line): LegendLine[] => {
+    if (line.kind !== "row") return [line]
+    const max = Math.max(1, width - line.cellWidth)
+    const parts: string[] = [""]
+    for (const word of line.row.label.split(" ")) {
+      const last = parts[parts.length - 1]!
+      const next = last ? `${last} ${word}` : word
+      if (!last || next.length <= max) parts[parts.length - 1] = next
+      else parts.push(word)
+    }
+    return parts.map((label, i) => ({
+      ...line,
+      row: { ...line.row, cell: i === 0 ? line.row.cell : "", label },
+    }))
+  })
+
 // Which column heading the window has scrolled PAST, so it can be reprinted
 // above the slice. Without it a scrolled legend is a wall of glyphs and letters
 // with nothing left saying which column is which — shorter, and no easier to
@@ -4433,9 +4675,10 @@ export const HelpModal = ({
   // import and so cannot answer after a resize — the one thing this modal has to
   // get right.
   const { columns, rows } = useWindowSize()
+  const narrow = isNarrow(columns)
   const available = Math.max(
     20,
-    columns - FRAME_CHROME_COLS - MODAL_CHROME_COLS,
+    columns - (narrow ? 0 : FRAME_CHROME_COLS) - MODAL_CHROME_COLS,
   )
 
   const keys: [string, string][] = [
@@ -4533,7 +4776,11 @@ export const HelpModal = ({
   // tallest column, and the narrow rungs are the TALLER ones. So once the height
   // runs out there is nothing left to lay out differently — the panel shows a
   // window of itself and says so, rather than being silently topped.
-  const lines = groups.map(groupLines)
+  const lines = groups.map((group, i) =>
+    narrow
+      ? wrapLabels(groupLines(group), widths[i] ?? available)
+      : groupLines(group),
+  )
   const totalRows = Math.max(0, ...lines.map((l) => l.length))
   const footnoteRows = tabHelp
     ? Math.ceil(LEGEND_FOOTNOTE.length / Math.max(1, contentWidth))
@@ -4982,8 +5229,9 @@ const BrowseScreen = ({
   /** `w`: restore the newest failed patch. */
   onRestore?: () => void
 }) => {
-  const { rows } = useWindowSize()
+  const { rows, columns } = useWindowSize()
   const frameCols = useFrameCols()
+  const narrow = isNarrow(columns)
   // Both directions are the same filter with `keep` flipped, so the host supplies
   // one predicate rather than two filters. No predicate — or no side asked for —
   // and there is no split: every section stands.
@@ -5089,8 +5337,12 @@ const BrowseScreen = ({
     5,
     // -10 rather than -8: the extra 2 are the frame's top and bottom border
     // rows, so the tree never grows taller than the terminal inside the frame.
+    // A narrow terminal has no frame to pay for, and its header and strip stand
+    // on two consecutive lines.
     rows -
-      10 -
+      10 +
+      (narrow ? FRAME_BORDER_ROWS : 0) +
+      (narrow && reserveStripRow ? 1 : 0) -
       (filterActive ? 2 : 0) -
       (reserveCiRow ? 2 : 0) -
       (reserveStripRow ? 2 : 0) -
@@ -5509,8 +5761,13 @@ const BrowseScreen = ({
   // What the LIST has, which is the frame minus whatever the rail took. Computed
   // once here and handed down: a row cannot see the rail, and a budget that does
   // not know about it overflows by exactly the rail's width.
-  const railCols = railWidth(frameCols)
-  const listCols = showRail ? frameCols - railCols : frameCols
+  //
+  // Narrow, the two take turns on the whole width instead: the rail is never
+  // under `MIN_SIDEBAR_COLS`, which is already more than the terminal has. It is
+  // drawn while it holds the arrows, and an overlay brings the list back since
+  // that is what the overlay stands on.
+  const railCols = narrow ? frameCols : railWidth(frameCols)
+  const listCols = showRail && !narrow ? frameCols - railCols : frameCols
   /*
    * The trailing block's column widths, over EVERY section the inbox holds
    * rather than the one on screen: a column that widens as you scroll moves
@@ -5881,6 +6138,13 @@ const BrowseScreen = ({
     // worse than an absent one — it reads as a broken feature rather than as a
     // surface that does not have it.
     if (input === "i" && hasRail) {
+      // Narrow, an open rail without the arrows is a rail nobody sees, so the
+      // key opens it with them.
+      if (narrow) {
+        setRailOpen(!railActive)
+        setRailFocus(!railActive)
+        return
+      }
       setRailOpen((open) => {
         // Closing it hands the arrows back. Focus left behind on a hidden rail is
         // the one state where nothing on screen says which region ↵ would act on.
@@ -6844,16 +7108,14 @@ const BrowseScreen = ({
       />
     ) : null
 
+  const railInstead =
+    narrow && showRail && !overlay && (railActive || railRows.length === 0)
+  const drawRail = narrow ? railInstead : showRail
+
   return (
-    <Box
-      flexDirection="column"
-      marginTop={1}
-      borderStyle="round"
-      borderColor={FRAME_COLOR}
-      borderDimColor
-      paddingX={FRAME_PAD_X}
-    >
+    <Box flexDirection="column" marginTop={1} {...frameStyle(narrow)}>
       <InboxHeader
+        tight={reserveStripRow}
         brand={brand}
         sections={counted}
         login={login}
@@ -6879,12 +7141,20 @@ const BrowseScreen = ({
           strip={stripState.kind === "ready" ? stripState.strip : undefined}
           label={stripLabel}
           width={frameCols}
+          narrow={narrow}
         />
       ) : null}
       {/* The focus slot, directly above the tab strip with the strip's own
           blank line above it (its marginBottom). Reserved — never conditional
           on the answer — so loading, ready and empty all spend the same row. */}
-      {reserveFocusRow ? (
+      {reserveFocusRow && narrow ? (
+        <NarrowFocusLine
+          focus={focus}
+          label={focusLabel ?? DEFAULT_FOCUS_LABEL}
+          empty={focusEmpty ?? DEFAULT_FOCUS_EMPTY}
+          cols={frameCols}
+        />
+      ) : reserveFocusRow ? (
         <FocusSlotLine
           focus={focus}
           label={focusLabel}
@@ -6902,9 +7172,13 @@ const BrowseScreen = ({
       {skippedForBudget ? (
         <Box marginBottom={1} height={1} overflow="hidden">
           <Text bold color={colors.accent}>
-            {"  ⚡ auto-refresh paused to save API budget"}
+            {narrow
+              ? "⚡ auto-refresh paused"
+              : "  ⚡ auto-refresh paused to save API budget"}
           </Text>
-          <Text dimColor>{"   r refreshes anyway"}</Text>
+          <Text dimColor>
+            {narrow ? " · r refreshes" : "   r refreshes anyway"}
+          </Text>
         </Box>
       ) : null}
 
@@ -6968,12 +7242,16 @@ const BrowseScreen = ({
               <Text>{search.slice(filter.caret)}</Text>
             </>
           )}
-          <Text dimColor>{`   ${matchCount} match${
-            matchCount !== 1 ? "es" : ""
-          }  ${
-            searchInput
-              ? filter.hints.map(([k, label]) => `${k} ${label}`).join(" · ")
-              : searchBar.hints
+          <Text dimColor>{`   ${matchCount} match${matchCount !== 1 ? "es" : ""}${
+            narrow
+              ? ""
+              : `  ${
+                  searchInput
+                    ? filter.hints
+                        .map(([k, label]) => `${k} ${label}`)
+                        .join(" · ")
+                    : searchBar.hints
+                }`
           }`}</Text>
         </Box>
       ) : !overlayOpen && repoFilter.size > 0 ? (
@@ -7025,7 +7303,7 @@ const BrowseScreen = ({
           >
             {overlayBody}
           </Box>
-        ) : (
+        ) : railInstead ? null : (
           <Box
             flexDirection="column"
             minHeight={listHeight}
@@ -7112,8 +7390,15 @@ const BrowseScreen = ({
                     columns={trailingColumns}
                     shed={trailingShed}
                     numberCols={numberCols}
-                    focus={focus}
-                    typeGutter={typeGutter}
+                    // The narrow rows draw neither gutter — see narrow-rows.tsx.
+                    focus={narrow ? undefined : focus}
+                    typeGutter={typeGutter && !narrow}
+                    narrow={narrow}
+                    parent={
+                      narrow
+                        ? parentTaskOf(section.items, viewStart + i)
+                        : undefined
+                    }
                     // `i > 0` is window-relative and stays that way: the window's
                     // first row never draws its gap, and fitCount does not charge
                     // for one. The rule itself is gapsAbove, shared with fitCount so
@@ -7140,7 +7425,7 @@ const BrowseScreen = ({
             ) : null}
           </Box>
         )}
-        {showRail && !overlayOpen ? (
+        {drawRail && !overlayOpen ? (
           <SidePanel
             sidebar={rails}
             liveLabel={liveLabel}
@@ -7456,6 +7741,7 @@ export const App = ({
   // hugs one line until the fetch lands and then snaps open.
   const { rows } = useWindowSize()
   const frameCols = useFrameCols()
+  const narrow = isNarrow(useWindowSize().columns)
 
   /* The cache is read DURING the first render, not in an effect after it.
      Read in the mount effect, it cost every launch one frame of the loading
@@ -8405,15 +8691,9 @@ export const App = ({
     state.phase === "failed"
   )
     return (
-      <Box
-        flexDirection="column"
-        marginTop={1}
-        borderStyle="round"
-        borderColor={FRAME_COLOR}
-        borderDimColor
-        paddingX={FRAME_PAD_X}
-      >
+      <Box flexDirection="column" marginTop={1} {...frameStyle(narrow)}>
         <InboxHeader
+          tight={hasStrip}
           brand={brandOf(title)}
           sections={[]}
           login=""
@@ -8429,6 +8709,7 @@ export const App = ({
             strip={stripState.kind === "ready" ? stripState.strip : undefined}
             label={stripLabel}
             width={frameCols}
+            narrow={narrow}
           />
         ) : null}
         {/* The reserved slot shows a spinner here the way the strip does —
@@ -8475,7 +8756,9 @@ export const App = ({
           minHeight={Math.max(
             5,
             rows -
-              5 -
+              5 +
+              (narrow ? FRAME_BORDER_ROWS : 0) +
+              (narrow && hasStrip ? 1 : 0) -
               (hasCiStatus ? 2 : 0) -
               (hasStrip ? 2 : 0) -
               (hasFocusSlot ? 2 : 0),

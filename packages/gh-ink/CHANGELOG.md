@@ -1,5 +1,19 @@
 # @kud/gh-ink
 
+## 0.91.0
+
+### Minor Changes
+
+- 2343883: Run without an argument, the three CLIs asked `gh` which pull request or repository they were standing in before drawing anything. A slow answer left an empty terminal, and `q` did nothing until it came. They now open on a loading screen at once, and `q` and `ctrl+c` leave straight away. When nothing is found, the message is still printed on the normal screen with exit code 1, and now carries the reason `gh` gave under it. The screen is exported from `@kud/gh-ink` and `@kud/gh-cockpit` as `Lookup`, with `renderLookup` to mount it and see the process out.
+- 86e772f: Under 60 columns the board kept every column it reserves on a wide screen and squeezed the words instead: a title read `Plat…ning`, the services line folded `build` over two rows, and the header ran into its own dashes. It now has a form of its own below that width. The frame goes and its columns go to the text. The header is one line, the title and count on the left and the age on the right. The services line names what needs you, counts the rest in words (`2 more need you`, `1 not checked`), and never says how many are fine without saying how many were not checked. A pull request that only repeats its ticket's title shows its number, size and age instead. Titles are cut between words, the help wraps rather than cutting, and the rail opened with `i` takes the whole width until `esc`.
+  
+  What goes is said less often than it is read: the type pill, the repository name, the reason beside the focus and its `g jump` hint, which `?` still lists. From 60 columns up nothing changes, except that `truncate` with `keep: "head"` no longer cuts inside a word.
+- 495ae7f: Pressing `q` in the three CLIs while comments, checks or webhooks were still loading closed the screen, but the shell only came back once `gh` had answered. It now comes back at once. Something you asked to change is never cut that way: a reply, a resolve, a merge, a retrigger, a review request or a replay still in flight is named on the terminal and waited for, and if it fails the reason is printed and the exit code is 1. `ctrl+c` abandons the wait. `@kud/gh-ink` and `@kud/gh-cockpit` export what does this: `launch` runs a screen and sees the process out, `trackWrite` registers a change, and `pendingWrites` lists the ones in flight for a host with its own way out. The list includes the inbox's Unsubscribe from the keypress on, while it is still looking up the id and has not started the change itself. `renderLookup` takes the CLI's name first.
+
+### Patch Changes
+
+- 2343883: On a narrow terminal the inbox flashed on every key. The footer wrapped onto a second line once its hints no longer fitted, the frame came out a row taller than the terminal, and Ink clears the whole screen on every render of a frame that tall. The footer now stays on one line: it drops hints from the right until the rest fit, and never drops the way back, `? help` or `q quit`. The same thing happened in three other places. A long breadcrumb wrapped the header inside a drill, and is now shortened in the middle so the item's number survives. The search line, the failure line and the CI line could wrap too, and now hold one row. The "auto-refresh paused" line was never counted in the frame's height at all, at any width, and now comes out of the list.
+
 ## 0.90.1
 
 ### Patch Changes

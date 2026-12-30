@@ -1,6 +1,6 @@
 {
   "name": "@kud/gh-cockpit",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "A configurable GitHub cockpit for the terminal — your PRs, reviews and issues in one Ink TUI, grouped by whose move it is.",
   "type": "module",
   "main": "dist/index.js",
@@ -54,8 +54,8 @@
   },
   "dependencies": {
     "@kud/gh": "0.23.0",
-    "@kud/gh-ink": "0.90.1",
-    "@kud/ink-ui": "0.48.0",
+    "@kud/gh-ink": "0.91.0",
+    "@kud/ink-ui": "0.51.0",
     "zx": "8.8.5",
     "@kud/gh-workflow": "0.22.0"
   },
@@ -66,7 +66,7 @@
     "ink-testing-library": "4.0.0",
     "react": "19.3.1",
     "tsup": "9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

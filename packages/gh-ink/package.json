@@ -1,6 +1,6 @@
 {
   "name": "@kud/gh-ink",
-  "version": "0.90.1",
+  "version": "0.91.0",
   "description": "Ink components for rendering GitHub PR review comments and health — controlled, presentation-only, built on @kud/ink-ui and fed by @kud/gh.",
   "type": "module",
   "main": "dist/index.js",
@@ -54,14 +54,14 @@
     "zx": "8.8.5"
   },
   "devDependencies": {
-    "@kud/ink-ui": "0.48.0",
+    "@kud/ink-ui": "0.51.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "ink": "8.0.0",
     "ink-testing-library": "4.0.0",
     "react": "19.3.1",
     "tsup": "9.0.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }
